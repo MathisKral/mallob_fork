@@ -312,7 +312,7 @@ private:
         // partition the epochs
         while (remaining != 0) {
             // find largest n-power that fits
-            int new_length = static_cast<int>(std::pow(_log_slot_base, std::log(remaining) / std::log(_log_slot_base)));
+            int new_length = static_cast<int>(std::pow(_log_slot_base, static_cast<int>(std::log(remaining) / std::log(_log_slot_base))));
 
             // update
             current_epoch += new_length;
