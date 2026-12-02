@@ -3,11 +3,14 @@
 #include "app/sat/job/base_sat_job.hpp"
 #include "app/sat/job/job_tree_progress_sharer.hpp"
 #include "data/job_transfer.hpp"
+#include "util/ctre.hpp"
 #include "util/logger.hpp"
 #include "util/sys/background_worker.hpp"
 #include "util/sys/threading.hpp"
 #include <list>
 #include <memory>
+#include <numeric>
+#include <string>
 #include <vector>
 
 template<typename T> using VecVec = std::vector<std::vector<T>>;
@@ -33,7 +36,6 @@ private:
     class Worker {
 
     private:
-        int max_same_breadth_slots;
         // slot structure containing the clauses for one epoch interval
         // [i, j)
         struct Slot {
@@ -52,8 +54,7 @@ private:
         int _num_open_tasks {0};
 
     public:
-        Worker(int max_same_breadth_slots) :
-            max_same_breadth_slots(max_same_breadth_slots) {
+        Worker() {
             _bg_worker.run([this]() {runBackgroundWorker();});
         }
 
@@ -143,7 +144,7 @@ private:
 
 // actual fields
 private:
-const int _max_same_breadth_slots {1};
+const int _log_slot_base {2};
 
 BaseSatJob *_job;
 Worker _worker;
@@ -154,7 +155,7 @@ std::vector<IntPair> _missing_epoch_intervals;
 
 public:
     DistributedClauseStorage(BaseSatJob* job, int max_same_breadth_slots) : 
-         _max_same_breadth_slots(max_same_breadth_slots), _job(job), _worker(_max_same_breadth_slots) {
+         _log_slot_base(max_same_breadth_slots+1), _job(job) {
             LOG(V4_VVER, "DCS Setup Distributed Clause Storage\n");
             _sharer.reset(new JobTreeProgressSharer(_job));
         }
@@ -181,6 +182,18 @@ public:
 
         // insert new set of clauses received from clause sharing
         LOG(V4_VVER, "DCS insert [%i,%i) buflen=...\n", epoch, epoch+1);
+
+        // log new slot layout
+        auto intervals = calculateIntervals(epoch);
+        LOG(V4_VVER, "DCS slot layout for epoch %i: %s\n", epoch, formatIntervals(intervals).c_str());
+
+        // calculate necessary merges between _last_epoch and epoch
+        auto merges = calculateSlotMerges(_last_epoch, epoch);
+        LOG(V4_VVER, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges(merges).c_str());
+
+        /*
+        TODO: perform the merge operations
+        */
 
         // add INSERT_AND_IMPORT task to worker
         _worker.addTask(BackgroundTask::INSERT_AND_IMPORT, {IntPair(epoch, epoch+1)}, {clauses});
@@ -287,6 +300,94 @@ public:
     }
 
 private:
+
+    // calculate the intervals for an epoch in the format
+    // [1, next_slot, next_slot, ..., epoch+1]
+    std::vector<int> calculateIntervals(int epoch) {
+        int remaining = epoch;
+        int current_epoch = 1;
+
+        std::vector<int> result({current_epoch});
+
+        // partition the epochs
+        while (remaining != 0) {
+            // find largest n-power that fits
+            int new_length = static_cast<int>(std::pow(_log_slot_base, std::log(remaining) / std::log(_log_slot_base)));
+
+            // update
+            current_epoch += new_length;
+            remaining -= new_length;
+            result.push_back(current_epoch);
+        }
+
+        return result;
+    }
+
+    // calculate the necessary merges between oldEpoch and newEpoch in the format
+    // [[i, j], [k, l], ...]
+    // where (i,j) are the indices of the two slots to merge
+    // if between only unit-length slots are added between oldEpoch and newEpoch
+    VecVec<int> calculateSlotMerges(int oldEpoch, int newEpoch) {
+        std::vector<int> slots_old = calculateIntervals(oldEpoch);
+
+        VecVec<int> result;
+
+        for (int i = oldEpoch+1; i <= newEpoch; i++) {
+            // add new unit slot
+            slots_old.push_back(i+1);
+
+            // check for merges
+            while(slots_old.size() > _log_slot_base) {
+                // check if the last base slots have same length
+                int diff1 = slots_old[slots_old.size()-1] - slots_old[slots_old.size()-2];
+                int diff2 = slots_old[slots_old.size()-1 - _log_slot_base+1] - slots_old[slots_old.size()-1 - _log_slot_base];
+
+                if (diff1 == diff2) {
+
+                    // add indices to result array
+                    std::vector<int> idx(_log_slot_base);
+                    std::iota(idx.begin(), idx.end(), slots_old.size() - _log_slot_base - 1);
+                    result.push_back(std::move(idx));
+
+                    // remove merged slots from the array
+                    for (int i = 0; i <= _log_slot_base; i++) {
+                        slots_old.pop_back();
+                    }
+                    slots_old.push_back(i+1);
+                } else {
+                    break;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    std::string formatIntervals(std::vector<int> intervals) {
+        std::string out("[");
+
+        for (int i = 0; i < intervals.size()-1; i++) {
+            out += "[" + std::to_string(intervals[i]) + "," + std::to_string(intervals[i+1]-1) + ")";
+        }
+        out += "]";
+
+        return out;
+    }
+
+    std::string formatMerges(VecVec<int> merges) {
+        std::string out("[");
+
+        for (auto merge : merges) {
+            out += "{";
+            for (auto idx : merge) {
+                out += std::to_string(idx);
+            }
+            out += "}";
+        }
+        out += "]";
+
+        return out;
+    }
 
     // update missing intervals based on incoming interval
     // if an incoming interval creates a hole, add that hole to the missing intervals list
