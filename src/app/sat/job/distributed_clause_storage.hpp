@@ -172,6 +172,14 @@ public:
     void importSharing(int epoch, std::vector<int>&& clauses) {
         updateMissingIntervals(epoch, epoch+1);
 
+        // log new slot layout
+        auto intervals = calculateIntervals(epoch);
+        LOG(V4_VVER, "DCS slot layout for epoch %i: %s\n", epoch, formatIntervals(intervals).c_str());
+
+        // calculate necessary merges between _last_epoch and epoch
+        auto merges = calculateSlotMerges(_last_epoch, epoch);
+        LOG(V4_VVER, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges(merges).c_str());
+
         // fast-forward slot creation for empty slots
         // TODO: make this create optimal logarithmic slots later
         while (_last_epoch < epoch-1) {
@@ -182,14 +190,6 @@ public:
 
         // insert new set of clauses received from clause sharing
         LOG(V4_VVER, "DCS insert [%i,%i) buflen=...\n", epoch, epoch+1);
-
-        // log new slot layout
-        auto intervals = calculateIntervals(epoch);
-        LOG(V4_VVER, "DCS slot layout for epoch %i: %s\n", epoch, formatIntervals(intervals).c_str());
-
-        // calculate necessary merges between _last_epoch and epoch
-        auto merges = calculateSlotMerges(_last_epoch, epoch);
-        LOG(V4_VVER, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges(merges).c_str());
 
         /*
         TODO: perform the merge operations
@@ -382,8 +382,9 @@ private:
         for (auto merge : merges) {
             out += "{";
             for (auto idx : merge) {
-                out += std::to_string(idx);
+                out += std::to_string(idx) + ",";
             }
+            out.pop_back();
             out += "}";
         }
         out += "]";
