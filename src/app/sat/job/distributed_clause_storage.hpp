@@ -3,7 +3,6 @@
 #include "app/sat/job/base_sat_job.hpp"
 #include "app/sat/job/job_tree_progress_sharer.hpp"
 #include "data/job_transfer.hpp"
-#include "util/ctre.hpp"
 #include "util/logger.hpp"
 #include "util/sys/background_worker.hpp"
 #include "util/sys/threading.hpp"
@@ -21,15 +20,22 @@ private:
 
     // from HCS
     struct BackgroundTask {
-        enum Type {INSERT, INSERT_AND_IMPORT, REQUEST} type;
+        enum Type {INSERT, INSERT_EMPTY, MERGE, REQUEST} type;
 
+        // for INSERT and REQUEST
         std::vector<IntPair> intervals;
         VecVec<int> clauses; // this maybe changes later
+
+        // for MERGE
+        std::vector<int> indices;
 
         bool finished {false};
 
         BackgroundTask(Type type, std::vector<IntPair>&& intervals, VecVec<int>&& clauses) : 
             type(type), intervals(intervals), clauses(clauses) {}
+
+        BackgroundTask(Type type, std::vector<int>&& indices) : 
+            indices(indices) {}
     };
 
     // subclass worker for performing all data and request processing in the background
@@ -63,6 +69,16 @@ private:
             {
                 auto lock = _mtx_bg_task.getLock();
                 _bg_tasks.emplace_back(type, std::move(intervals), std::move(clauses));
+            }
+            _cond_var_bg_task.notify();
+            _num_open_tasks++;
+        }
+
+        void addTask(BackgroundTask::Type type, std::vector<int>&& indices) {
+            // make sure the background worker is not running
+            {
+                auto lock = _mtx_bg_task.getLock();
+                _bg_tasks.emplace_back(type, std::move(indices));
             }
             _cond_var_bg_task.notify();
             _num_open_tasks++;
@@ -115,28 +131,13 @@ private:
 
                 // process different task types
                 switch (task.type) {
-
-                // worker has received a broadcasted request for clauses
-                case BackgroundTask::REQUEST:
                     /*
-                    TODO - ASSURE THAT THE RETURNED SLOTS ARE SORTED BASED ON INTERVALS!!!
+                    TODO: do work
                     */
-                    break;
-
-                // worker inserts a new slot after clause sharing
-                case BackgroundTask::INSERT:
-                    /*
-                    TODO
-                    */
-                    break;
-
-                // worker has received a broadcasted clause response
-                case BackgroundTask::INSERT_AND_IMPORT:
-                    /*
-                    TODO
-                    */
-                    break;
+                    default:
+                        break;
                 }
+
                 task.finished = true;
             }
         }
@@ -170,9 +171,8 @@ public:
     // import clauses from clause sharing
     // gets called during every clause sharing iteration
     void importSharing(int epoch, std::vector<int>&& clauses) {
-        updateMissingIntervals(epoch, epoch+1);
 
-        // log new slot layout
+        // calculate new slot layout
         auto intervals = calculateIntervals(epoch);
         LOG(V4_VVER, "DCS slot layout for epoch %i: %s\n", epoch, formatIntervals(intervals).c_str());
 
@@ -180,27 +180,33 @@ public:
         auto merges = calculateSlotMerges(_last_epoch, epoch);
         LOG(V4_VVER, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges(merges).c_str());
 
-        // fast-forward slot creation for empty slots
-        // TODO: make this create optimal logarithmic slots later
+        // fast-forward insert of empty slots for the missing intervals
         while (_last_epoch < epoch-1) {
             _last_epoch++;
             LOG(V4_VVER, "DCS insert [%i,%i) empty\n", _last_epoch, _last_epoch+1);
-            // TODO: worker.addTask...
+            _worker.addTask(BackgroundTask::INSERT_EMPTY, {IntPair(_last_epoch, _last_epoch+1)}, {});
+
+            // this ensures that the missing intervals are always sorted
+            _missing_epoch_intervals.emplace_back(IntPair(_last_epoch, _last_epoch+1));
         }
 
         // insert new set of clauses received from clause sharing
-        LOG(V4_VVER, "DCS insert [%i,%i) buflen=...\n", epoch, epoch+1);
+        LOG(V4_VVER, "DCS insert [%i,%i) buflen=%i\n", epoch, epoch+1, clauses.size());
+        _worker.addTask(BackgroundTask::INSERT, {IntPair(epoch, epoch+1)}, {clauses});
 
-        /*
-        TODO: perform the merge operations
-        */
-
-        // add INSERT_AND_IMPORT task to worker
-        _worker.addTask(BackgroundTask::INSERT_AND_IMPORT, {IntPair(epoch, epoch+1)}, {clauses});
+        // perform merge operations AFTER the new slot has been added
+        for (auto merge : merges) {
+            LOG(V4_VVER, "DCS perform merge %s", formatMerge(merge).c_str());
+            _worker.addTask(BackgroundTask::MERGE, std::move(merge));
+        }
 
         _last_epoch = epoch;
 
         // finally request progress if missing
+        // IMPORTANT: the missing intervals can already be requested even
+        // if the worker is not finished, because the response is also a worker task
+        // and is therefore only scheduled when all merge tasks are finished!
+        // The same goes for the workers that respond to a request.
         requestMissingInterval();
     }
 
@@ -256,11 +262,13 @@ public:
             intervals.push_back(slot.interval);
             clauses.push_back(slot.clauses);
         }
-        _worker.addTask(BackgroundTask::INSERT_AND_IMPORT, std::move(intervals), std::move(clauses));
+
+        // probably don't import these clauses because they are already presend elsewhere
+        //_worker.addTask(BackgroundTask::INSERT, std::move(intervals), std::move(clauses));
 
         // update missing intervals
         for (auto interval : intervals) {
-            updateMissingIntervals(interval.first, interval.second);
+            updateMissingIntervalsAfterInsert(interval.first, interval.second);
         }
     }
 
@@ -290,7 +298,14 @@ public:
                 return;
             }
 
-            if (task.type == BackgroundTask::INSERT_AND_IMPORT) {
+            if (task.type == BackgroundTask::INSERT_EMPTY) {
+                /*
+                TODO
+                */
+                return;
+            }
+
+            if (task.type == BackgroundTask::MERGE) {
                 /*
                 TODO
                 */
@@ -390,6 +405,56 @@ private:
         out += "]";
 
         return out;
+    }
+
+    std::string formatMerge(std::vector<int> merge) {
+        std::string out("{");
+        for (int i = 0; i < merge.size() - 1; i++) {
+            out += std::to_string(merge[i]) + ",";
+        }
+        out += std::to_string(merge[merge.size()-1]) + "}";
+
+        return out;
+    }
+
+
+    // update the missing intervals after inserting an interval
+    void updateMissingIntervalsAfterInsert(int epochBegin, int epochEnd) {
+        for (auto it = _missing_epoch_intervals.begin(); it != _missing_epoch_intervals.end(); ++it) {
+            auto& [intBegin, intEnd] = *it;
+
+            // check if this closes the intrval
+            if (intBegin == epochBegin && intEnd == epochEnd) {
+                LOG(V4_VVER, "DCS remove [%i,%i) from missing intervals\n", epochBegin, epochEnd);
+                _missing_epoch_intervals.erase(it);
+                return;
+            }
+        }
+
+        // the interval should always close a hole!
+        LOG(V1_WARN, "[WARN] DCS tried insert interval [%i,%i) but was not missing!\n", epochBegin, epochEnd);
+    }
+
+    // update the missing intervals after some slots have been merged
+    void updateMissingIntervalsAfterMerge(std::vector<int> intervals, VecVec<int> merges) {
+
+        // perform every merge operation on the corresponsing missing interval if possible
+        auto int_it = _missing_epoch_intervals.begin();
+        for (auto merge : merges) {
+            for (int i = 0; i < merge.size()-1; i++) {
+                auto intBegin = intervals[merge[i]];
+                auto intEnd = intervals[merge[i]+1];
+                while (int_it->first < intBegin)
+                    int_it++;
+
+                if (int_it->first != intBegin || int_it->second != intEnd)
+                    LOG(V1_WARN, "[WARN] DCS interval merge didn't match an interval!\n");
+
+                // merge 2 missing intervals
+                int_it->second = (int_it+1)->second;
+                _missing_epoch_intervals.erase(int_it+1);
+            }
+        }
     }
 
     // update missing intervals based on incoming interval
