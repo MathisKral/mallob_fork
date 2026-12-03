@@ -196,9 +196,12 @@ public:
 
         // perform merge operations AFTER the new slot has been added
         for (auto merge : merges) {
-            LOG(V4_VVER, "DCS perform merge %s", formatMerge(merge).c_str());
+            LOG(V4_VVER, "DCS perform merge %s\n", formatMerge(merge).c_str());
             _worker.addTask(BackgroundTask::MERGE, std::move(merge));
         }
+
+        // update missing intervals according to merge operations in this epoch
+        updateMissingIntervalsAfterMerge(intervals, merges);
 
         _last_epoch = epoch;
 
