@@ -444,8 +444,13 @@ private:
             for (int i = 0; i < merge.size()-1; i++) {
                 auto intBegin = intervals[merge[i]];
                 auto intEnd = intervals[merge[i]+1];
-                while (int_it->first < intBegin)
+                while (int_it->first < intBegin) {
+                    // if there is no missing interval left → return
+                    if (int_it == _missing_epoch_intervals.end())
+                        return;
+
                     int_it++;
+                }
 
                 if (int_it->first != intBegin || int_it->second != intEnd)
                     LOG(V1_WARN, "[WARN] DCS interval merge didn't match an interval!\n");
