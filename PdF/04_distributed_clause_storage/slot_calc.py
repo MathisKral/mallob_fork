@@ -54,9 +54,9 @@ def calc_merges(epoch_old: int, epoch_new: int, base: int = 2) -> list[int]:
 
 
 
-i = 103
-j = 105
-base = 4
+i = 39
+j = 59
+base = 2
 print(f"layout for epoch={i}", calc_slot_layout(i, base))
 print(f"layout for epoch={j}", calc_slot_layout(j, base))
 print(f"merges for epoch={j}", calc_merges(i, j, base))

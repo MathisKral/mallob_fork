@@ -352,7 +352,7 @@ private:
                     result.push_back(std::move(idx));
 
                     // remove merged slots from the array
-                    for (int i = 0; i <= _log_slot_base; i++) {
+                    for (int i = 0; i < _log_slot_base; i++) {
                         slots_old.pop_back();
                     }
                     slots_old.push_back(i+1);
