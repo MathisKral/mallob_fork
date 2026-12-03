@@ -338,9 +338,11 @@ private:
 
             // check for merges
             while(slots_old.size() > _log_slot_base) {
+
+                const int size = slots_old.size();
                 // check if the last base slots have same length
-                int diff1 = slots_old[slots_old.size()-1] - slots_old[slots_old.size()-2];
-                int diff2 = slots_old[slots_old.size()-1 - _log_slot_base+1] - slots_old[slots_old.size()-1 - _log_slot_base];
+                const int diff1 = slots_old[slots_old.size()-1] - slots_old[slots_old.size()-2];
+                const int diff2 = slots_old[slots_old.size()-1 - _log_slot_base+1] - slots_old[slots_old.size()-1 - _log_slot_base];
 
                 if (diff1 == diff2) {
 
@@ -367,7 +369,7 @@ private:
         std::string out("[");
 
         for (int i = 0; i < intervals.size()-1; i++) {
-            out += "[" + std::to_string(intervals[i]) + "," + std::to_string(intervals[i+1]-1) + ")";
+            out += "[" + std::to_string(intervals[i]) + "," + std::to_string(intervals[i+1]) + ")";
         }
         out += "]";
 
