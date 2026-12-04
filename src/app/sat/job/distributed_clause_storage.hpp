@@ -412,7 +412,7 @@ private:
 
                     // add indices to result array
                     std::vector<IntPair> intervs(_log_slot_base);
-                    for (int i = slots_old.size(); i < slots_old.size()-1; i++)
+                    for (int i = slots_old.size()-1 - _log_slot_base; i < slots_old.size()-1; i++)
                         intervs[i] = IntPair(slots_old[i], slots_old[i+1]);
 
                     result.push_back(std::move(intervs));
