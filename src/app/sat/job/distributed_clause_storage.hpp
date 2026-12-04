@@ -612,7 +612,9 @@ private:
             // add missing interval to request and advance request
             JobTreeProgressSharer::Request req;
             for (auto interval : _missing_epoch_intervals)
-                req.addInterval(IntPair(interval.first, interval.second));
+
+                // _missing_epoch_intervals is sorted! → request is also sorted!
+                req.appendInterval(IntPair(interval.first, interval.second));
 
             _sharer->addOwnRequest(req);
             _sharer->advance();

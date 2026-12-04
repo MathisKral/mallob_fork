@@ -81,53 +81,27 @@ public:
 
 
         // add one interval to the request
-        void addInterval(IntPair&& interval) {
-            
-            // add interval and request
-            int pos = sortedBinaryInsert(interval);
-            requests.insert(requests.begin() + pos, 1);
-
-            // check overlap with left interval
-            if (pos > 0) {
-                if (intervals[pos-1].second >= intervals[pos].first) {
-
-                    // merge 2 intervals
-                    intervals[pos-1] = IntPair(
-                        intervals[pos-1].first,
-                        intervals[pos].second
-                    );
-
-                    requests[pos-1] += requests[pos];
-
-                    intervals.erase(intervals.begin() + pos);
-                    requests.erase(requests.begin() + pos);
-                    pos--;
-                }
-            }
-
-            // check overlap with right interval
-            if (pos < intervals.size()-1) {
-                if (intervals[pos+1].first <= intervals[pos].second) {
-
-                    // merge 2 intervals
-                    intervals[pos+1] = IntPair(
-                        intervals[pos].first,
-                        intervals[pos+1].second
-                    );
-
-                    requests[pos+1] += requests[pos];
-
-                    intervals.erase(intervals.begin() + pos);
-                    requests.erase(requests.begin() + pos);
-                }
-            }
+        void appendInterval(IntPair&& interval) {
+            intervals.push_back(interval);
+            requests.push_back(1);
         }
 
         void merge(Request other) {
-            assert(other.intervals.size() == other.requests.size());
+            int i = 0, j = 0;
 
-            for (int i = 0; i < other.intervals.size(); ++i) {
-                addInterval(std::move(other.intervals[i]));
+            while (i < intervals.size() && j < other.intervals.size()) {
+                if (intervals[i] == other.intervals[j]) {
+                    requests[i]++;
+                    i++;
+                    j++;
+                } else if (intervals[i].first < other.intervals[j].first) {
+                    i++;
+                } else {
+                    intervals.insert(intervals.begin() + i, std::move(other.intervals[j]));
+                    requests.insert(requests.begin() + i, other.requests[j]);
+                    i++;
+                    j++;
+                }
             }
         }
 
@@ -159,47 +133,6 @@ public:
 
         std::vector<IntPair>& getIntervals() {
             return intervals;
-        }
-
-    private:
-        int sortedBinaryInsert(IntPair& interval) {
-            // IMPORTANT: assure that list is sorted!!!!
-
-            // append if intervals is empty
-            if (intervals.size() == 0) {
-                intervals.push_back(std::move(interval));
-                return 0;
-            }
-
-            // find position of the new element in the vector
-            int low = 0, high = intervals.size()-1, pos = 0;
-            while (low <= high) {
-                int current = (high + low) / 2;
-
-                // check if position is found
-                if (intervals[current].first <= interval.first) {
-                    if (current == intervals.size() - 1) {
-                        pos = current+1;
-                        break;
-                    } else if (intervals[current+1].first > interval.first) {
-                        pos = current+1;
-                        break;
-                    }
-                }
-
-                // update position
-                if (intervals[current].first < interval.first) {
-                    low = current+1;
-                } else {
-                    high = current-1;
-                }
-            }
-
-            // insert element
-            // TODO: check if this also works for end of vector!!!
-            intervals.insert(intervals.begin() + pos, std::move(interval));
-
-            return pos;
         }
     };
 

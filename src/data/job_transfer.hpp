@@ -241,6 +241,10 @@ public:
 
     std::vector<uint8_t> serialize() const override;
     IntPair& deserialize(const std::vector<uint8_t>& packed) override;
+
+    bool operator==(const IntPair& other) const {
+        return first == other.first && second == other.second;
+    }
 };
 
 struct IntVec : public Serializable {
