@@ -198,8 +198,6 @@ public:
         LOG(V4_VVER, "DCS insert [%i,%i) buflen=%i\n", epoch, epoch+1, clauses.size());
         _worker.addTask(BackgroundTask::INSERT, {IntPair(epoch, epoch+1)}, {clauses});
 
-        printMissingIntervals();
-
         // perform merge operations AFTER the new slot has been added
         for (int i = 0; i < merge_idx.size(); i++) {
             LOG(V4_VVER, "DCS perform merge %s\n", formatMerge2(merge_interv[i]).c_str());
@@ -208,8 +206,6 @@ public:
             // update missing intervals according to merge operations in this epoch
             updateMissingIntervalsAfterMerge(merge_interv[i]);
         }
-
-        printMissingIntervals();
 
         _last_epoch = epoch;
 
@@ -519,6 +515,7 @@ private:
     // update the missing intervals after one merge operation
     // currently shitty implementation but arrays are usually small
     // _missing_epoch_intervals stays sorted
+    // if a missing interval is merged with an interval that is not missing, the merged interval is marked as "missing"
     void updateMissingIntervalsAfterMerge(std::vector<IntPair> merges) {
         auto first = merges.front();
         auto last = merges.back();
@@ -542,61 +539,61 @@ private:
         // replace the elements
         if (match1 != -1 && match2 != -1) {
             _missing_epoch_intervals.emplace(_missing_epoch_intervals.begin() + match1, IntPair(first.first, last.second));
-            _missing_epoch_intervals.erase(_missing_epoch_intervals.begin() + match1+1, _missing_epoch_intervals.begin() + match2+1);
+            _missing_epoch_intervals.erase(_missing_epoch_intervals.begin() + match1+1, _missing_epoch_intervals.begin() + match2+2);
         }
     }
 
     // update missing intervals based on incoming interval
     // if an incoming interval creates a hole, add that hole to the missing intervals list
     // -- HCS implementation: request the largest interval possible
-    // -- TODO later: request the optimal logarithmic intervals
-    void updateMissingIntervals(int epochBegin, int epochEnd) {
+    // -- DCS implementation requests only logarithmic intervals
+    //void updateMissingIntervals(int epochBegin, int epochEnd) {
     
-        // does this close an existing hole?
-        for (auto it = _missing_epoch_intervals.begin(); it != _missing_epoch_intervals.end(); ++it) {
-            auto& [iBegin, iEnd] = *it;
-            if (epochBegin <= iBegin && epochEnd >= iEnd) {
-                // full match: delete missing interval
-                LOG(V4_VVER, "DCS close full hole with interval [%i,%i)\n", epochBegin, epochEnd);
-                it = _missing_epoch_intervals.erase(it);
-                --it;
-            } else if (epochBegin <= iBegin && epochEnd > iBegin && epochEnd < iEnd) {
-                // left-end match: reduce missing interval to its right part
-                LOG(V4_VVER, "DCS close hole left with interval [%i,%i)\n", epochBegin, epochEnd);
-                iBegin = epochEnd;
-            } else if (epochBegin > iBegin && epochBegin < iEnd && epochEnd >= iEnd) {
-                // right-end match: reduce missing interval to its left part
-                LOG(V4_VVER, "DCS close hole right with interval [%i,%i)\n", epochBegin, epochEnd);
-                iEnd = epochBegin;
-            } else if (iBegin < epochBegin && epochEnd < iEnd) {
-                // match in the middle: separate interval into two smaller ones
-                LOG(V4_VVER, "DCS close hole mid with interval [%i, %i)\n", epochBegin, epochEnd);
-                IntPair secondInterval = {epochEnd, iEnd};
-                // insert first new interval
-                it = _missing_epoch_intervals.insert(it, IntPair(iBegin, epochBegin));
-                // go to second (existing) interval
-                ++it;
-                // overwrite with new bounds
-                *it = secondInterval;
-            }
-        }
+    //    // does this close an existing hole?
+    //    for (auto it = _missing_epoch_intervals.begin(); it != _missing_epoch_intervals.end(); ++it) {
+    //        auto& [iBegin, iEnd] = *it;
+    //        if (epochBegin <= iBegin && epochEnd >= iEnd) {
+    //            // full match: delete missing interval
+    //            LOG(V4_VVER, "DCS close full hole with interval [%i,%i)\n", epochBegin, epochEnd);
+    //            it = _missing_epoch_intervals.erase(it);
+    //            --it;
+    //        } else if (epochBegin <= iBegin && epochEnd > iBegin && epochEnd < iEnd) {
+    //            // left-end match: reduce missing interval to its right part
+    //            LOG(V4_VVER, "DCS close hole left with interval [%i,%i)\n", epochBegin, epochEnd);
+    //            iBegin = epochEnd;
+    //        } else if (epochBegin > iBegin && epochBegin < iEnd && epochEnd >= iEnd) {
+    //            // right-end match: reduce missing interval to its left part
+    //            LOG(V4_VVER, "DCS close hole right with interval [%i,%i)\n", epochBegin, epochEnd);
+    //            iEnd = epochBegin;
+    //        } else if (iBegin < epochBegin && epochEnd < iEnd) {
+    //            // match in the middle: separate interval into two smaller ones
+    //            LOG(V4_VVER, "DCS close hole mid with interval [%i, %i)\n", epochBegin, epochEnd);
+    //            IntPair secondInterval = {epochEnd, iEnd};
+    //            // insert first new interval
+    //            it = _missing_epoch_intervals.insert(it, IntPair(iBegin, epochBegin));
+    //            // go to second (existing) interval
+    //            ++it;
+    //            // overwrite with new bounds
+    //            *it = secondInterval;
+    //        }
+    //    }
 
-        // are we creating a new hole between the last epoch and the (first) received epoch?
-        if (epochBegin > _last_epoch+1) {
-            // add to missing epoch intervals
-            if (!_missing_epoch_intervals.empty() && _missing_epoch_intervals.back().second == epochBegin-1) {
-                // add to existing interval
-                LOG(V4_VVER, "DCS extend hole\n");
-                _missing_epoch_intervals.back().second++;
-            } else {
-                // add new interval
-                LOG(V4_VVER, "DCS add hole\n");
-                _missing_epoch_intervals.emplace_back(_last_epoch+1, epochBegin);
-            }
-        }
+    //    // are we creating a new hole between the last epoch and the (first) received epoch?
+    //    if (epochBegin > _last_epoch+1) {
+    //        // add to missing epoch intervals
+    //        if (!_missing_epoch_intervals.empty() && _missing_epoch_intervals.back().second == epochBegin-1) {
+    //            // add to existing interval
+    //            LOG(V4_VVER, "DCS extend hole\n");
+    //            _missing_epoch_intervals.back().second++;
+    //        } else {
+    //            // add new interval
+    //            LOG(V4_VVER, "DCS add hole\n");
+    //            _missing_epoch_intervals.emplace_back(_last_epoch+1, epochBegin);
+    //        }
+    //    }
 
-        printMissingIntervals();
-    }
+    //    printMissingIntervals();
+    //}
 
     void printMissingIntervals() {
         std::string missingIntervals;
@@ -607,6 +604,7 @@ private:
     }
 
     void requestMissingInterval() {
+        printMissingIntervals();
 
         // request a missing interval
         if (!_missing_epoch_intervals.empty()) {
