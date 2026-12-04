@@ -198,14 +198,18 @@ public:
         LOG(V4_VVER, "DCS insert [%i,%i) buflen=%i\n", epoch, epoch+1, clauses.size());
         _worker.addTask(BackgroundTask::INSERT, {IntPair(epoch, epoch+1)}, {clauses});
 
+        printMissingIntervals();
+
         // perform merge operations AFTER the new slot has been added
         for (int i = 0; i < merge_idx.size(); i++) {
             LOG(V4_VVER, "DCS perform merge %s\n", formatMerge2(merge_interv[i]).c_str());
             _worker.addTask(BackgroundTask::MERGE, std::move(merge_idx[i]));
+
+            // update missing intervals according to merge operations in this epoch
+            updateMissingIntervalsAfterMerge(merge_interv[i]);
         }
 
-        // update missing intervals according to merge operations in this epoch
-        updateMissingIntervalsAfterMerge(merge_interv);
+        printMissingIntervals();
 
         _last_epoch = epoch;
 
@@ -512,35 +516,31 @@ private:
         LOG(V1_WARN, "[WARN] DCS tried insert interval [%i,%i) but was not missing!\n", epochBegin, epochEnd);
     }
 
-    // update the missing intervals after some slots have been merged
+    // update the missing intervals after one merge operation
     // currently shitty implementation but arrays are usually small
     // _missing_epoch_intervals stays sorted
-    void updateMissingIntervalsAfterMerge(VecVec<IntPair> merges) {
-        
-        for (auto merge : merges) {
-            auto first = merge.front();
-            auto last = merge.back();
+    void updateMissingIntervalsAfterMerge(std::vector<IntPair> merges) {
+        auto first = merges.front();
+        auto last = merges.back();
 
-            // find smallest match
-            int match1 = -1;
-            for (int i = _missing_epoch_intervals.size()-1; i >= 0; i--) {
-                if (_missing_epoch_intervals[i].first >= first.first && _missing_epoch_intervals[i].second <= last.second){
-                    match1 = i;
-                }
+        // find smallest match
+        int match1 = -1;
+        for (int i = _missing_epoch_intervals.size()-1; i >= 0; i--) {
+            if (_missing_epoch_intervals[i].first >= first.first && _missing_epoch_intervals[i].second <= last.second){
+                match1 = i;
             }
+        }
 
-            // find largest match
-            int match2 = -1;
-            for (int i = 0; i < _missing_epoch_intervals.size(); i++) {
-                if (_missing_epoch_intervals[i].first >= first.first && _missing_epoch_intervals[i].second <= last.second){
-                    match2 = i;
-                }
+        // find largest match
+        int match2 = -1;
+        for (int i = 0; i < _missing_epoch_intervals.size(); i++) {
+            if (_missing_epoch_intervals[i].first >= first.first && _missing_epoch_intervals[i].second <= last.second){
+                match2 = i;
             }
+        }
 
-            // replace the elements
-            if (match1 == -1 || match2 == -1)
-                continue;
-
+        // replace the elements
+        if (match1 != -1 && match2 != -1) {
             _missing_epoch_intervals.emplace(_missing_epoch_intervals.begin() + match1, IntPair(first.first, last.second));
             _missing_epoch_intervals.erase(_missing_epoch_intervals.begin() + match1+1, _missing_epoch_intervals.begin() + match2+1);
         }
