@@ -528,6 +528,9 @@ private:
             }
 
             // replace the elements
+            if (match1 == -1 || match2 == -1)
+                continue;
+
             _missing_epoch_intervals.emplace(_missing_epoch_intervals.begin() + match1, IntPair(first.first, last.second));
             _missing_epoch_intervals.erase(_missing_epoch_intervals.begin() + match1+1, _missing_epoch_intervals.begin() + match2+1);
         }
