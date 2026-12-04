@@ -363,14 +363,14 @@ private:
 
                 const int size = slots_old.size();
                 // check if the last base slots have same length
-                const int diff1 = slots_old[slots_old.size()-1] - slots_old[slots_old.size()-2];
-                const int diff2 = slots_old[slots_old.size()-1 - _log_slot_base+1] - slots_old[slots_old.size()-1 - _log_slot_base];
+                const int diff1 = slots_old[size-1] - slots_old[size-2];
+                const int diff2 = slots_old[size-1 - _log_slot_base+1] - slots_old[size-1 - _log_slot_base];
 
                 if (diff1 == diff2) {
 
                     // add indices to result array
                     std::vector<int> idx(_log_slot_base);
-                    std::iota(idx.begin(), idx.end(), slots_old.size() - _log_slot_base - 1);
+                    std::iota(idx.begin(), idx.end(), size - _log_slot_base - 1);
                     result.push_back(std::move(idx));
 
                     // remove merged slots from the array
@@ -405,15 +405,15 @@ private:
 
                 const int size = slots_old.size();
                 // check if the last base slots have same length
-                const int diff1 = slots_old[slots_old.size()-1] - slots_old[slots_old.size()-2];
-                const int diff2 = slots_old[slots_old.size()-1 - _log_slot_base+1] - slots_old[slots_old.size()-1 - _log_slot_base];
+                const int diff1 = slots_old[size-1] - slots_old[size-2];
+                const int diff2 = slots_old[size-1 - _log_slot_base+1] - slots_old[size-1 - _log_slot_base];
 
                 if (diff1 == diff2) {
 
                     // add indices to result array
-                    std::vector<IntPair> intervs(_log_slot_base);
-                    for (int i = slots_old.size()-1 - _log_slot_base; i < slots_old.size()-1; i++)
-                        intervs[i] = IntPair(slots_old[i], slots_old[i+1]);
+                    std::vector<IntPair> intervs;
+                    for (int i = size-1 - _log_slot_base; i < size-1; i++)
+                        intervs.push_back(IntPair(slots_old[i], slots_old[i+1]));
 
                     result.push_back(std::move(intervs));
 
