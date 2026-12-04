@@ -87,22 +87,41 @@ public:
         }
 
         void merge(Request other) {
-            int i = 0, j = 0;
+            std::vector<IntPair> result_intervals;
+            std::vector<int> result_requests;
 
-            while (i < intervals.size() && j < other.intervals.size()) {
-                if (intervals[i] == other.intervals[j]) {
-                    requests[i]++;
+            int i = 0, j = 0;
+            while (i < intervals.size() || j < other.intervals.size()) {
+                if (i >= intervals.size()) {
+                    result_intervals.push_back(other.intervals[j]);
+                    result_requests.push_back(other.requests[j]);
+                    j++;
+
+                } else if (j >= other.intervals.size()) {
+                    result_intervals.push_back(intervals[i]);
+                    result_requests.push_back(requests[i]);
+                    i++;
+
+                } else if (intervals[i] == other.intervals[j]) {
+                    result_intervals.push_back(std::move(intervals[i]));
+                    result_requests.push_back(requests[i] + other.requests[j]);
                     i++;
                     j++;
+
                 } else if (intervals[i].first < other.intervals[j].first) {
+                    result_intervals.push_back(std::move(intervals[i]));
+                    result_requests.push_back(requests[i]);
                     i++;
+
                 } else {
-                    intervals.insert(intervals.begin() + i, std::move(other.intervals[j]));
-                    requests.insert(requests.begin() + i, other.requests[j]);
-                    i++;
+                    result_intervals.push_back(std::move(other.intervals[j]));
+                    result_requests.push_back(other.requests[j]);
                     j++;
                 }
             }
+
+            intervals = result_intervals;
+            requests = result_requests;
         }
 
         std::string formatIntervals() {
