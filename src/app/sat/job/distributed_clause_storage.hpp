@@ -177,8 +177,12 @@ public:
         LOG(V4_VVER, "DCS slot layout for epoch %i: %s\n", epoch, formatIntervals(intervals).c_str());
 
         // calculate necessary merges between _last_epoch and epoch
-        auto merges = calculateSlotMerges(_last_epoch, epoch);
-        LOG(V4_VVER, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges(merges).c_str());
+        auto merge_idx = calculateSlotMerges(_last_epoch, epoch);
+        LOG(V4_VVER, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges(merge_idx).c_str());
+
+        // calculate necessary merges between _last_epoch and epoch
+        auto merge_interv = calculateSlotMerges2(_last_epoch, epoch);
+        LOG(V4_VVER, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges2(merge_interv).c_str());
 
         // fast-forward insert of empty slots for the missing intervals
         while (_last_epoch < epoch-1) {
@@ -195,13 +199,13 @@ public:
         _worker.addTask(BackgroundTask::INSERT, {IntPair(epoch, epoch+1)}, {clauses});
 
         // perform merge operations AFTER the new slot has been added
-        for (auto merge : merges) {
+        for (auto merge : merge_idx) {
             LOG(V4_VVER, "DCS perform merge %s\n", formatMerge(merge).c_str());
             _worker.addTask(BackgroundTask::MERGE, std::move(merge));
         }
 
         // update missing intervals according to merge operations in this epoch
-        updateMissingIntervalsAfterMerge(intervals, merges);
+        updateMissingIntervalsAfterMerge(merge_interv);
 
         _last_epoch = epoch;
 
@@ -383,6 +387,50 @@ private:
         return result;
     }
 
+    // calculate the necessary merges between oldEpoch and newEpoch in the format
+    // [[i, j], [k, l], ...]
+    // where (i,j) are the epochs of the two slots to merge
+    // if between only unit-length slots are added between oldEpoch and newEpoch
+    VecVec<IntPair> calculateSlotMerges2(int oldEpoch, int newEpoch) {
+        std::vector<int> slots_old = calculateIntervals(oldEpoch);
+
+        VecVec<IntPair> result;
+
+        for (int i = oldEpoch+1; i <= newEpoch; i++) {
+            // add new unit slot
+            slots_old.push_back(i+1);
+
+            // check for merges
+            while(slots_old.size() > _log_slot_base) {
+
+                const int size = slots_old.size();
+                // check if the last base slots have same length
+                const int diff1 = slots_old[slots_old.size()-1] - slots_old[slots_old.size()-2];
+                const int diff2 = slots_old[slots_old.size()-1 - _log_slot_base+1] - slots_old[slots_old.size()-1 - _log_slot_base];
+
+                if (diff1 == diff2) {
+
+                    // add indices to result array
+                    std::vector<IntPair> intervs(_log_slot_base);
+                    for (int i = slots_old.size(); i < slots_old.size()-1; i++)
+                        intervs[i] = IntPair(slots_old[i], slots_old[i+1]);
+
+                    result.push_back(std::move(intervs));
+
+                    // remove merged slots from the array
+                    for (int i = 0; i < _log_slot_base; i++) {
+                        slots_old.pop_back();
+                    }
+                    slots_old.push_back(i+1);
+                } else {
+                    break;
+                }
+            }
+        }
+
+        return result;
+    }
+
     std::string formatIntervals(std::vector<int> intervals) {
         std::string out("[");
 
@@ -401,6 +449,22 @@ private:
             out += "{";
             for (auto idx : merge) {
                 out += std::to_string(idx) + ",";
+            }
+            out.pop_back();
+            out += "}";
+        }
+        out += "]";
+
+        return out;
+    }
+
+    std::string formatMerges2(VecVec<IntPair> merges) {
+        std::string out("[");
+
+        for (auto merge : merges) {
+            out += "{";
+            for (auto idx : merge) {
+                out += "(" + std::to_string(idx.first) + "," + std::to_string(idx.second) + "),";
             }
             out.pop_back();
             out += "}";
@@ -439,29 +503,33 @@ private:
     }
 
     // update the missing intervals after some slots have been merged
-    void updateMissingIntervalsAfterMerge(std::vector<int> intervals, VecVec<int> merges) {
-
-        // perform every merge operation on the corresponsing missing interval if possible
-        auto int_it = _missing_epoch_intervals.begin();
+    // currently shitty implementation but arrays are usually small
+    // _missing_epoch_intervals stays sorted
+    void updateMissingIntervalsAfterMerge(VecVec<IntPair> merges) {
+        
         for (auto merge : merges) {
-            for (int i = 0; i < merge.size()-1; i++) {
-                auto intBegin = intervals[merge[i]];
-                auto intEnd = intervals[merge[i]+1];
-                while (int_it->first < intBegin) {
-                    // if there is no missing interval left → return
-                    if (int_it == _missing_epoch_intervals.end())
-                        return;
+            auto first = merge.front();
+            auto last = merge.back();
 
-                    int_it++;
+            // find smallest match
+            int match1 = -1;
+            for (int i = _missing_epoch_intervals.size()-1; i >= 0; i--) {
+                if (_missing_epoch_intervals[i].first >= first.first && _missing_epoch_intervals[i].second <= last.second){
+                    match1 = i;
                 }
-
-                if (int_it->first != intBegin || int_it->second != intEnd)
-                    LOG(V1_WARN, "[WARN] DCS interval merge didn't match an interval!\n");
-
-                // merge 2 missing intervals
-                int_it->second = (int_it+1)->second;
-                _missing_epoch_intervals.erase(int_it+1);
             }
+
+            // find largest match
+            int match2 = -1;
+            for (int i = 0; i < _missing_epoch_intervals.size(); i++) {
+                if (_missing_epoch_intervals[i].first >= first.first && _missing_epoch_intervals[i].second <= last.second){
+                    match2 = i;
+                }
+            }
+
+            // replace the elements
+            _missing_epoch_intervals.emplace(_missing_epoch_intervals.begin() + match1, IntPair(first.first, last.second));
+            _missing_epoch_intervals.erase(_missing_epoch_intervals.begin() + match1+1, _missing_epoch_intervals.begin() + match2+1);
         }
     }
 
