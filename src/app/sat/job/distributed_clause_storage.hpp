@@ -199,9 +199,9 @@ public:
         _worker.addTask(BackgroundTask::INSERT, {IntPair(epoch, epoch+1)}, {clauses});
 
         // perform merge operations AFTER the new slot has been added
-        for (auto merge : merge_idx) {
-            LOG(V4_VVER, "DCS perform merge %s\n", formatMerge(merge).c_str());
-            _worker.addTask(BackgroundTask::MERGE, std::move(merge));
+        for (int i = 0; i < merge_idx.size(); i++) {
+            LOG(V4_VVER, "DCS perform merge %s\n", formatMerge2(merge_interv[i]).c_str());
+            _worker.addTask(BackgroundTask::MERGE, std::move(merge_idx[i]));
         }
 
         // update missing intervals according to merge operations in this epoch
@@ -480,6 +480,16 @@ private:
             out += std::to_string(merge[i]) + ",";
         }
         out += std::to_string(merge[merge.size()-1]) + "}";
+
+        return out;
+    }
+
+    std::string formatMerge2(std::vector<IntPair> merge) {
+        std::string out("{");
+        for (int i = 0; i < merge.size() - 1; i++) {
+            out += "[" + std::to_string(merge[i].first) + "," + std::to_string(merge[i].second) + "),";
+        }
+        out += "[" + std::to_string(merge[merge.size()-1].first) + "," + std::to_string(merge[merge.size()-1].second) + ")}";
 
         return out;
     }
