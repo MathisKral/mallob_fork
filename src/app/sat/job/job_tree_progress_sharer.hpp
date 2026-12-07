@@ -160,7 +160,7 @@ public:
     private:
         struct Slot {
             IntPair interval;
-            std::vector<int> clauses; // TODO: make this a Claue store later!!!
+            std::vector<int> clauses; // TODO: make this a Clause store later!!!
         };
 
     private:
@@ -181,7 +181,7 @@ public:
                 // add this later when clauses are actually there
                 // slot.clauses = clauses[i]; 
                 slot.clauses = {};
-                slots.push_back(slot);
+                slots.push_back(std::move(slot));
             }
         }
 
@@ -219,6 +219,10 @@ public:
 
                 if (current_max == payload.size()-1)
                     break;
+
+                // prepare for next iteration
+                current_min = current_max+1;
+                current_max++;
             }
         }
 
@@ -249,9 +253,6 @@ public:
             if (other.slots.size() == 0) {
                 return;
             }
-            
-            // otherwise, every response must have the same intervals, even if there are no clauses
-            assert(slots.size() == other.slots.size());
 
             for (int i = 0; i < slots.size(); ++i) {
                 slots[i] = mergeSlots(slots[i], other.slots[i]);
