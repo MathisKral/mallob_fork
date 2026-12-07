@@ -251,7 +251,7 @@ public:
             assert(slots.size() == other.slots.size());
 
             for (int i = 0; i < slots.size(); ++i) {
-                slots[i] = mergeSlots(std::move(slots[i]), std::move(other.slots[i]));
+                slots[i] = mergeSlots(slots[i], other.slots[i]);
             }
         }
 
@@ -287,9 +287,11 @@ public:
         }
 
     private:
-        Slot mergeSlots(Slot&& first, Slot&& second) {
+        Slot mergeSlots(const Slot& first, const Slot& second) {
             assert(first.interval.first == second.interval.first);
             assert(first.interval.second == second.interval.second);
+
+            LOG(V4_VVER, "DCS merge slots of lenght %i, %i\n", first.clauses.size(), second.clauses.size());
 
             Slot res;
             res.interval = first.interval;
