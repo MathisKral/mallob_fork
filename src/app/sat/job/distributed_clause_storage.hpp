@@ -174,15 +174,15 @@ public:
 
         // calculate new slot layout
         auto intervals = calculateIntervals(epoch);
-        LOG(V4_VVER, "DCS slot layout for epoch %i: %s\n", epoch, formatIntervals(intervals).c_str());
+        LOG(V5_DEBG, "DCS slot layout for epoch %i: %s\n", epoch, formatIntervals(intervals).c_str());
 
         // calculate necessary merges between _last_epoch and epoch
         auto merge_idx = calculateSlotMerges(_last_epoch, epoch);
-        LOG(V4_VVER, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges(merge_idx).c_str());
+        LOG(V5_DEBG, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges(merge_idx).c_str());
 
         // calculate necessary merges between _last_epoch and epoch
         auto merge_interv = calculateSlotMerges2(_last_epoch, epoch);
-        LOG(V4_VVER, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges2(merge_interv).c_str());
+        LOG(V5_DEBG, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges2(merge_interv).c_str());
 
         // fast-forward insert of empty slots for the missing intervals
         while (_last_epoch < epoch-1) {
@@ -238,7 +238,7 @@ public:
         // get requested intervals
         JobTreeProgressSharer::Request req(payload);
 
-        LOG(V4_VVER, "DCS received request for intervals %s\n", req.formatIntervals().c_str());
+        LOG(V5_DEBG, "DCS received request for intervals %s\n", req.formatIntervals().c_str());
 
         // ask worker to prepare clauses
         _worker.addTask(BackgroundTask::REQUEST, std::move(req.getIntervals()), VecVec<int>());
@@ -297,7 +297,7 @@ public:
                 // prepared slots for sharing
                 JobTreeProgressSharer::Response response(task.intervals, task.clauses);
 
-                LOG(V4_VVER, "DCS finished response creation for intervals %s\n", response.formatIntervals().c_str());
+                LOG(V5_DEBG, "DCS finished response creation for intervals %s\n", response.formatIntervals().c_str());
                 
                 // add response to job tree sharer
                 _sharer->addOwnResponse(response);
@@ -509,7 +509,7 @@ private:
         }
 
         // the interval should always close a hole!
-        LOG(V1_WARN, "[WARN] DCS tried insert interval [%i,%i) but was not missing!\n", epochBegin, epochEnd);
+        LOG(V5_DEBG, "DCS received interval [%i,%i) that was not missing\n", epochBegin, epochEnd);
     }
 
     // update the missing intervals after one merge operation

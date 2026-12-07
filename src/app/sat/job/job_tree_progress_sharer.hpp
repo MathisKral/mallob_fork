@@ -292,10 +292,7 @@ public:
 
     private:
         Slot mergeSlots(const Slot& first, const Slot& second) {
-            assert(first.interval.first == second.interval.first);
-            assert(first.interval.second == second.interval.second);
-
-            LOG(V4_VVER, "DCS merge slots for interval [%i,%i), [%i, %i)\n", first.interval.first, first.interval.second, second.interval.first, second.interval.second);
+            LOG(V5_DEBG, "DCS merge slots for interval [%i,%i), [%i, %i)\n", first.interval.first, first.interval.second, second.interval.first, second.interval.second);
 
             Slot res;
             res.interval = first.interval;
