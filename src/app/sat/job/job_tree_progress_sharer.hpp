@@ -246,6 +246,9 @@ public:
                 slots = std::move(other.slots);
                 return;
             }
+            if (other.slots.size() == 0) {
+                return;
+            }
             
             // otherwise, every response must have the same intervals, even if there are no clauses
             assert(slots.size() == other.slots.size());
@@ -291,7 +294,7 @@ public:
             assert(first.interval.first == second.interval.first);
             assert(first.interval.second == second.interval.second);
 
-            LOG(V4_VVER, "DCS merge slots of lenght %i, %i\n", first.clauses.size(), second.clauses.size());
+            LOG(V4_VVER, "DCS merge slots for interval [%i,%i), [%i, %i)\n", first.interval.first, first.interval.second, second.interval.first, second.interval.second);
 
             Slot res;
             res.interval = first.interval;
