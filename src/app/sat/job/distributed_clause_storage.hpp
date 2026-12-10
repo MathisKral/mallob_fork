@@ -170,7 +170,8 @@ private:
                         processMergeTask(task);
                         break;
 
-                    default:
+                    case BackgroundTask::REQUEST:
+                        processRequestTask(task);
                         break;
                 }
 
@@ -187,7 +188,7 @@ private:
             auto interval = task.intervals.front();
 
             // only append length == 1 intervals
-            assert(interval.second - interval.first == 0);
+            assert(interval.second - interval.first == 1);
 
             // create new slot
             _storage_list.emplace_back(interval.first, interval.second, params);
@@ -227,6 +228,10 @@ private:
             LOG(V4_VVER, "DCS slots before merge %i\n", _storage_list.size());
             _storage_list.erase(std::next(into), from);
             LOG(V4_VVER, "DCS slots after merge %i\n", _storage_list.size());
+        }
+
+        void processRequestTask(BackgroundTask& task) {
+
         }
 
         enum ClauseInsertionMode {INSERT, MERGE};
@@ -318,7 +323,7 @@ public:
         while (_last_epoch < epoch-1) {
             _last_epoch++;
             LOG(V4_VVER, "DCS insert [%i,%i) empty\n", _last_epoch, _last_epoch+1);
-            _worker.addTask(BackgroundTask::INSERT, {IntPair(_last_epoch, _last_epoch+1)}, {});
+            _worker.addTask(BackgroundTask::INSERT, {IntPair(_last_epoch, _last_epoch+1)}, VecVec<int>());
 
             // this ensures that the missing intervals are always sorted
             _missing_epoch_intervals.emplace_back(IntPair(_last_epoch, _last_epoch+1));
