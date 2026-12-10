@@ -90,7 +90,7 @@ private:
 
     public:
         Worker(const int log_slot_base, const Parameters& params) : _log_slot_base(log_slot_base), params(params),
-        _filter_store(new StaticClauseStore<true>(params, false, 256, true, 1000)), // TODO: get this from params
+        _filter_store(new StaticClauseStore<true>(params, false, 256, true, 1000)),
         _filter(new ExactClauseFilter(*_filter_store, std::numeric_limits<int>::max(), params.strictClauseLengthLimit())) {
             _bg_worker.run([this]() {runBackgroundWorker();});
         }
@@ -164,9 +164,11 @@ private:
                 switch (task.type) {
                     case BackgroundTask::INSERT:
                         processInsertTask(task);
+                        break;
 
                     case BackgroundTask::MERGE:
                         processMergeTask(task);
+                        break;
 
                     default:
                         break;
@@ -182,7 +184,7 @@ private:
             // task should contain only one interval
             assert(task.intervals.size() == 1);
             assert(task.clauses.size() == 1);
-            auto interval = task.intervals[0];
+            auto interval = task.intervals.front();
 
             // only append length == 1 intervals
             assert(interval.second - interval.first == 0);
