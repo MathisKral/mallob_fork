@@ -17,6 +17,7 @@
 #include "util/sys/threading.hpp"
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <list>
 #include <memory>
 #include <numeric>
@@ -88,12 +89,14 @@ private:
         int _num_open_tasks {0};
 
     public:
-        Worker(const int log_slot_base, const Parameters& params) : _log_slot_base(log_slot_base), params(params) {
+        Worker(const int log_slot_base, const Parameters& params) : _log_slot_base(log_slot_base), params(params),
+        _filter_store(new StaticClauseStore<true>(params, false, 256, true, 1000)), // TODO: get this from params
+        _filter(new ExactClauseFilter(*_filter_store, std::numeric_limits<int>::max(), params.strictClauseLengthLimit())) {
             _bg_worker.run([this]() {runBackgroundWorker();});
         }
 
         void addTask(BackgroundTask::Type type, std::vector<IntPair>&& intervals, VecVec<int>&& clauses) {
-            // make sure the background worker is not running
+            // make sure the background worker is not runnings
             {
                 auto lock = _mtx_bg_task.getLock();
                 _bg_tasks.emplace_back(type, std::move(intervals), std::move(clauses));
