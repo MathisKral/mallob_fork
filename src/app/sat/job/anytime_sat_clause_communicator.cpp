@@ -48,7 +48,7 @@ void advanceCollective(BaseSatJob* job, JobMessage& msg, int broadcastTag) {
 AnytimeSatClauseCommunicator::AnytimeSatClauseCommunicator(const Parameters& params, BaseSatJob* job, bool internalSharing) :
     _params(params), _job(job),
     _cls_history(!params.collectClauseHistory() ? nullptr :
-        new DistributedClauseStorage(job, 1)
+        new DistributedClauseStorage(params, job, 1)
     ),
     _cross_job_clause_sharer(_job->getDescription().getGroupId() > 0 && _job->getJobTree().isRoot() ?
         new InterJobClauseSharer(_params, job->getDescription().getGroupId(), job->getContextId(), job->toStr()) : nullptr),

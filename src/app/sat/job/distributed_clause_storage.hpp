@@ -1,15 +1,28 @@
 #pragma once
 
+#include "app/sat/data/clause.hpp"
+#include "app/sat/data/produced_clause.hpp"
+#include "app/sat/data/produced_clause_candidate.hpp"
 #include "app/sat/job/base_sat_job.hpp"
 #include "app/sat/job/job_tree_progress_sharer.hpp"
+#include "app/sat/sharing/filter/exact_clause_filter.hpp"
+#include "app/sat/sharing/filter/generic_clause_filter.hpp"
+#include "app/sat/sharing/store/generic_clause_store.hpp"
+#include "app/sat/sharing/store/static_clause_store.hpp"
 #include "data/job_transfer.hpp"
 #include "util/logger.hpp"
+#include "util/option.hpp"
+#include "util/params.hpp"
 #include "util/sys/background_worker.hpp"
 #include "util/sys/threading.hpp"
+#include <cstddef>
+#include <iterator>
 #include <list>
 #include <memory>
 #include <numeric>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 template<typename T> using VecVec = std::vector<std::vector<T>>;
@@ -18,24 +31,24 @@ class DistributedClauseStorage {
 
 private:
 
-    // from HCS
+    // background task for handling async tasks (e.g., insert and merge)
     struct BackgroundTask {
-        enum Type {INSERT, INSERT_EMPTY, MERGE, REQUEST} type;
+        enum Type {INSERT, MERGE, REQUEST} type;
 
         // for INSERT and REQUEST
         std::vector<IntPair> intervals;
         VecVec<int> clauses; // this maybe changes later
 
         // for MERGE
-        std::vector<int> indices;
+        const int index {-1};
 
         bool finished {false};
 
         BackgroundTask(Type type, std::vector<IntPair>&& intervals, VecVec<int>&& clauses) : 
             type(type), intervals(intervals), clauses(clauses) {}
 
-        BackgroundTask(Type type, std::vector<int>&& indices) : 
-            indices(indices) {}
+        BackgroundTask(Type type, const int index) : 
+            index(index) {}
     };
 
     // subclass worker for performing all data and request processing in the background
@@ -47,12 +60,27 @@ private:
         struct Slot {
             int epochBegin;
             int epochEnd;
-            Slot(int epochBegin, int epochEnd, int max_same_breadth_slots) : 
-                epochBegin(epochBegin), epochEnd(epochEnd) {}
+
+            // clause database
+            StaticClauseStore<true> cdb; // TODO: check if this can be "false"
+
+            Slot(const int epochBegin, const int epochEnd, const Parameters& params) : 
+                epochBegin(epochBegin), epochEnd(epochEnd), cdb(
+                    params, false, 256, true,
+                    1000 // TODO: get this from parameters!
+                ) {}
         };
 
-        std::list<Slot> _storage_list;
+        // max same size slots
+        const int _log_slot_base;
 
+        // clause store
+        const Parameters& params;
+        std::list<Slot> _storage_list;
+        std::unique_ptr<GenericClauseStore> _filter_store; // dummy store for the clause filter
+        std::unique_ptr<ExactClauseFilter> _filter; // clause insertion filter
+
+        // background worker
         ConditionVariable _cond_var_bg_task;
         Mutex _mtx_bg_task;
         std::list<BackgroundTask> _bg_tasks;
@@ -60,7 +88,7 @@ private:
         int _num_open_tasks {0};
 
     public:
-        Worker() {
+        Worker(const int log_slot_base, const Parameters& params) : _log_slot_base(log_slot_base), params(params) {
             _bg_worker.run([this]() {runBackgroundWorker();});
         }
 
@@ -74,11 +102,11 @@ private:
             _num_open_tasks++;
         }
 
-        void addTask(BackgroundTask::Type type, std::vector<int>&& indices) {
+        void addTask(BackgroundTask::Type type, const int index) {
             // make sure the background worker is not running
             {
                 auto lock = _mtx_bg_task.getLock();
-                _bg_tasks.emplace_back(type, std::move(indices));
+                _bg_tasks.emplace_back(type, index);
             }
             _cond_var_bg_task.notify();
             _num_open_tasks++;
@@ -131,9 +159,12 @@ private:
 
                 // process different task types
                 switch (task.type) {
-                    /*
-                    TODO: do work
-                    */
+                    case BackgroundTask::INSERT:
+                        processInsertTask(task);
+
+                    case BackgroundTask::MERGE:
+                        processMergeTask(task);
+
                     default:
                         break;
                 }
@@ -141,11 +172,105 @@ private:
                 task.finished = true;
             }
         }
+
+        // insert received clauses in the form of a new slot into the database
+        // this can also be an empty interval!
+        void processInsertTask(BackgroundTask& task) {
+            // task should contain only one interval
+            assert(task.intervals.size() == 1);
+            assert(task.clauses.size() == 1);
+            auto interval = task.intervals[0];
+
+            // only append length == 1 intervals
+            assert(interval.second - interval.first == 0);
+
+            // create new slot
+            _storage_list.emplace_back(interval.first, interval.second, params);
+            StaticClauseStore<true>& cdb = _storage_list.back().cdb;
+
+            // add clauses to the clause store
+            auto [accepted, total] = addClausesToDatabase(cdb, task.clauses[0], interval.first, ClauseInsertionMode::INSERT);
+            LOG(V4_VVER, "DCS added %i/%i clauses into slot [%i,%i)\n", accepted, total, interval.first, interval.second);
+
+            // slots are not merged here but with separate task
+            // TODO: check if merge can also done here because tasks are synced
+        }
+
+        // merge _log_slot_base slots together
+        void processMergeTask(BackgroundTask& task) {
+            assert(task.index != -1);
+
+            // slot where everything is moved into
+            auto into = _storage_list.begin();
+            std::advance(into, task.index);
+            auto from = _storage_list.begin();
+            std::advance(from, task.index);
+
+            for (int i = 1; i < _log_slot_base; i++) {
+                // get position of next element
+                std::advance(from, 1);
+
+                // get clauses and insert them into "into"
+                auto clauses = from->cdb.readBuffer();
+                auto [accepted, total] = addClausesToDatabase(into->cdb, clauses, -1, ClauseInsertionMode::MERGE);
+                LOG(V4_VVER, "DCS %i/%i clauses got accepted during merge iteration %i/%i\n", accepted, total, i, _log_slot_base-1);
+
+                // update slot epochs
+                into->epochEnd = from->epochEnd;
+            }
+
+            LOG(V4_VVER, "DCS slots before merge %i\n", _storage_list.size());
+            _storage_list.erase(std::next(into), from);
+            LOG(V4_VVER, "DCS slots after merge %i\n", _storage_list.size());
+        }
+
+        enum ClauseInsertionMode {INSERT, MERGE};
+        IntPair addClausesToDatabase(StaticClauseStore<true>& cdb, std::vector<int>& clauses, int epoch, ClauseInsertionMode mode) {
+
+            // from HCS
+            // Track each clause that is being deleted from the database to make room for a new one;
+            // also erase each such clause from the filter table
+            cdb.setClauseDeletionCallback([&](Mallob::Clause& cls) {
+                ProducedClauseCandidate pcc(cls.begin, cls.size, cls.lbd, 0, epoch);
+                _filter->erase(std::move(pcc));
+            });
+
+            // Iterate over all clauses to be added
+            BufferReader reader = cdb.getBufferReader(clauses.data(), clauses.size());
+
+            Mallob::Clause cls = reader.getNextIncomingClause();
+            int numAccepted = 0, numTotal = 0;
+
+            while (cls.begin != nullptr) {
+                ProducedClauseCandidate pcc(cls.begin, cls.size, cls.lbd, 0, epoch);
+
+                if (mode == INSERT) {
+                    // attempt to add new clause
+                    // check against clause filter (only insert if not present)
+                    auto result = _filter->tryRegisterAndInsert(std::move(pcc), &cdb);
+                    if (result == GenericClauseFilter::ADMITTED) numAccepted++;
+
+                } else { // mode == merge
+                    // clause is either merged or erased from the filter
+                    bool accepted = cdb.addClause(cls);
+                    if (accepted) {
+                        numAccepted++;
+                    } else {
+                        _filter->erase(std::move(pcc));
+                    }
+                }
+                numTotal++;
+                cls = reader.getNextIncomingClause();
+            }
+
+            cdb.clearClauseDeletionCallbacks();
+            return IntPair(numAccepted, numTotal);
+        }
     };
 
 // actual fields
 private:
-const int _log_slot_base {2};
+const int _log_slot_base;
 
 BaseSatJob *_job;
 Worker _worker;
@@ -155,8 +280,8 @@ int _last_epoch {0};
 std::vector<IntPair> _missing_epoch_intervals;
 
 public:
-    DistributedClauseStorage(BaseSatJob* job, int max_same_breadth_slots) : 
-         _log_slot_base(max_same_breadth_slots+1), _job(job) {
+    DistributedClauseStorage(const Parameters& params, BaseSatJob* job, int max_same_breadth_slots) : 
+         _log_slot_base(max_same_breadth_slots+1), _job(job), _worker(_log_slot_base, params) {
             LOG(V4_VVER, "DCS Setup Distributed Clause Storage\n");
             _sharer.reset(new JobTreeProgressSharer(_job));
         }
@@ -178,17 +303,17 @@ public:
 
         // calculate necessary merges between _last_epoch and epoch
         auto merge_idx = calculateSlotMerges(_last_epoch, epoch);
-        LOG(V5_DEBG, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges(merge_idx).c_str());
+        LOG(V5_DEBG, "DCS necessary merges in epoch %i→%i: %s\n", _last_epoch, epoch, formatMerges(merge_idx).c_str());
 
         // calculate necessary merges between _last_epoch and epoch
         auto merge_interv = calculateSlotMerges2(_last_epoch, epoch);
-        LOG(V5_DEBG, "DCS necessary merges in epoch %i: %s\n", epoch, formatMerges2(merge_interv).c_str());
+        LOG(V5_DEBG, "DCS necessary merges in epoch %i→%i: %s\n", _last_epoch, epoch, formatMerges2(merge_interv).c_str());
 
         // fast-forward insert of empty slots for the missing intervals
         while (_last_epoch < epoch-1) {
             _last_epoch++;
             LOG(V4_VVER, "DCS insert [%i,%i) empty\n", _last_epoch, _last_epoch+1);
-            _worker.addTask(BackgroundTask::INSERT_EMPTY, {IntPair(_last_epoch, _last_epoch+1)}, {});
+            _worker.addTask(BackgroundTask::INSERT, {IntPair(_last_epoch, _last_epoch+1)}, {});
 
             // this ensures that the missing intervals are always sorted
             _missing_epoch_intervals.emplace_back(IntPair(_last_epoch, _last_epoch+1));
@@ -201,7 +326,7 @@ public:
         // perform merge operations AFTER the new slot has been added
         for (int i = 0; i < merge_idx.size(); i++) {
             LOG(V4_VVER, "DCS perform merge %s\n", formatMerge2(merge_interv[i]).c_str());
-            _worker.addTask(BackgroundTask::MERGE, std::move(merge_idx[i]));
+            _worker.addTask(BackgroundTask::MERGE, merge_idx[i][0]); // only first index needed
 
             // update missing intervals according to merge operations in this epoch
             updateMissingIntervalsAfterMerge(merge_interv[i]);
@@ -217,7 +342,7 @@ public:
         requestMissingInterval();
     }
 
-    // handle the request for a interval
+    // handle the request for an interval
     void handleIntervalRequestAggregation(int epoch, int senderId, JobTreeProgressSharer::Request&& request) {
         //LOG(V4_VVER, "DCS received request aggregation for epoch %i from worker %i\n", epoch, senderId);
         
@@ -302,13 +427,6 @@ public:
                 // add response to job tree sharer
                 _sharer->addOwnResponse(response);
                 _sharer->advance();
-                return;
-            }
-
-            if (task.type == BackgroundTask::INSERT_EMPTY) {
-                /*
-                TODO
-                */
                 return;
             }
 
