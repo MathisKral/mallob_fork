@@ -185,6 +185,8 @@ private:
             // task should contain only one interval
             assert(task.intervals.size() == 1);
             assert(task.clauses.size() == 1);
+
+            LOG(V4_VVER, "DCS task type %i", task.type);
             auto interval = task.intervals.front();
 
             // only append length == 1 intervals
@@ -323,7 +325,7 @@ public:
         while (_last_epoch < epoch-1) {
             _last_epoch++;
             LOG(V4_VVER, "DCS insert [%i,%i) empty\n", _last_epoch, _last_epoch+1);
-            _worker.addTask(BackgroundTask::INSERT, {IntPair(_last_epoch, _last_epoch+1)}, VecVec<int>());
+            _worker.addTask(BackgroundTask::INSERT, {IntPair(_last_epoch, _last_epoch+1)}, VecVec<int>(1));
 
             // this ensures that the missing intervals are always sorted
             _missing_epoch_intervals.emplace_back(IntPair(_last_epoch, _last_epoch+1));
