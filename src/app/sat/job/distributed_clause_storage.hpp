@@ -325,6 +325,7 @@ public:
     DistributedClauseStorage(const Parameters& params, BaseSatJob* job, const int max_same_breadth_slots, const int bufferLimitCompensationFactor = 1) : 
          _log_slot_base(max_same_breadth_slots+1), 
          _total_slot_capacity(bufferLimitCompensationFactor * job->getBufferLimit(MyMpi::size(MPI_COMM_WORLD), false)),
+         _job(job),
          _worker(_log_slot_base, params, _total_slot_capacity) {
             LOG(V4_VVER, "DCS Setup Distributed Clause Storage\n");
             _sharer.reset(new JobTreeProgressSharer(_job));
