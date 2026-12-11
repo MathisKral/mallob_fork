@@ -161,18 +161,14 @@ private:
                 lock.unlock();
 
                 // process different task types
-                switch (task.type) {
-                    case BackgroundTask::INSERT:
-                        processInsertTask(task);
-                        break;
-
-                    case BackgroundTask::MERGE:
-                        processMergeTask(task);
-                        break;
-
-                    case BackgroundTask::REQUEST:
-                        processRequestTask(task);
-                        break;
+                if (task.type == BackgroundTask::INSERT) {
+                    processInsertTask(task);
+                } else if (task.type == BackgroundTask::MERGE) {
+                    processMergeTask(task);
+                } else if (task.type == BackgroundTask::REQUEST) {
+                    processRequestTask(task);
+                } else {
+                    LOG(V1_WARN, "[WARN] DCS unrecognized task type!\n");
                 }
 
                 task.finished = true;
