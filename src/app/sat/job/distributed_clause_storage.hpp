@@ -1,7 +1,6 @@
 #pragma once
 
 #include "app/sat/data/clause.hpp"
-#include "app/sat/data/produced_clause.hpp"
 #include "app/sat/data/produced_clause_candidate.hpp"
 #include "app/sat/job/base_sat_job.hpp"
 #include "app/sat/job/job_tree_progress_sharer.hpp"
@@ -15,14 +14,12 @@
 #include "util/params.hpp"
 #include "util/sys/background_worker.hpp"
 #include "util/sys/threading.hpp"
-#include <cstddef>
 #include <iterator>
 #include <limits>
 #include <list>
 #include <memory>
 #include <numeric>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -49,7 +46,7 @@ private:
             type(type), intervals(intervals), clauses(clauses) {}
 
         BackgroundTask(Type type, const int index) : 
-            index(index) {}
+            type(type), index(index) {}
     };
 
     // subclass worker for performing all data and request processing in the background
@@ -182,7 +179,6 @@ private:
             assert(task.intervals.size() == 1);
             assert(task.clauses.size() == 1);
 
-            LOG(V4_VVER, "DCS task type %i\n", task.type);
             auto interval = task.intervals.front();
 
             // only append length == 1 intervals
