@@ -168,7 +168,7 @@ private:
                 } else if (task.type == BackgroundTask::REQUEST) {
                     processRequestTask(task);
                 } else {
-                    LOG(V1_WARN, "[WARN] DCS unrecognized task type!\n");
+                    LOG(V1_WARN, "[WARN] DCS unrecognized task type %i!\n", task.type);
                 }
 
                 task.finished = true;
@@ -182,7 +182,7 @@ private:
             assert(task.intervals.size() == 1);
             assert(task.clauses.size() == 1);
 
-            LOG(V4_VVER, "DCS task type %i", task.type);
+            LOG(V4_VVER, "DCS task type %i\n", task.type);
             auto interval = task.intervals.front();
 
             // only append length == 1 intervals
