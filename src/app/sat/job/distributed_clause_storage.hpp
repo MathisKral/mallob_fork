@@ -206,6 +206,8 @@ private:
             auto from = _storage_list.begin();
             std::advance(from, task.index);
 
+            int numAccepted = 0, numTotal = 0;
+
             for (int i = 1; i < _log_slot_base; i++) {
                 // get position of next element
                 std::advance(from, 1);
@@ -213,15 +215,17 @@ private:
                 // get clauses and insert them into "into"
                 auto clauses = from->cdb.readBuffer();
                 auto [accepted, total] = addClausesToDatabase(into->cdb, clauses, -1, ClauseInsertionMode::MERGE);
-                LOG(V4_VVER, "DCS %i/%i clauses got accepted during merge iteration %i/%i\n", accepted, total, i, _log_slot_base-1);
+                numAccepted += accepted;
+                numTotal += total;
 
                 // update slot epochs
                 into->epochEnd = from->epochEnd;
             }
 
             LOG(V4_VVER, "DCS slots before merge %i\n", _storage_list.size());
-            _storage_list.erase(std::next(into), from);
+            _storage_list.erase(std::next(into), std::next(from)); // half open range
             LOG(V4_VVER, "DCS slots after merge %i\n", _storage_list.size());
+            LOG(V4_VVER, "DCS accepted %i/%i clauses during %i iterations for merge at intex %i\n", numAccepted, numTotal, _log_slot_base-1, task.index);
         }
 
         void processRequestTask(BackgroundTask& task) {
