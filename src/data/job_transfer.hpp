@@ -245,6 +245,10 @@ public:
     bool operator==(const IntPair& other) const {
         return first == other.first && second == other.second;
     }
+
+    bool operator!=(const IntPair& other) const {
+        return first != other.first || second != other.second;
+    }
 };
 
 struct IntVec : public Serializable {

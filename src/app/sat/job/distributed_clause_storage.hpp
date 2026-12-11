@@ -8,6 +8,7 @@
 #include "app/sat/sharing/filter/generic_clause_filter.hpp"
 #include "app/sat/sharing/store/generic_clause_store.hpp"
 #include "app/sat/sharing/store/static_clause_store.hpp"
+#include "comm/mympi.hpp"
 #include "data/job_transfer.hpp"
 #include "util/logger.hpp"
 #include "util/option.hpp"
@@ -18,6 +19,7 @@
 #include <limits>
 #include <list>
 #include <memory>
+#include <mpi.h>
 #include <numeric>
 #include <string>
 #include <utility>
@@ -62,10 +64,13 @@ private:
             // clause database
             StaticClauseStore<true> cdb; // TODO: check if this can be "false"
 
-            Slot(const int epochBegin, const int epochEnd, const Parameters& params) : 
+            Slot(const int epochBegin, const int epochEnd, const Parameters& params, const int totalCapacity) : 
                 epochBegin(epochBegin), epochEnd(epochEnd), cdb(
-                    params, false, 256, true,
-                    1000 // TODO: get this from parameters!
+                    params,
+                    false,
+                    256, 
+                    true,
+                    totalCapacity
                 ) {}
         };
 
@@ -73,7 +78,8 @@ private:
         const int _log_slot_base;
 
         // clause store
-        const Parameters& params;
+        const Parameters& _params;
+        const int _total_slot_capacity;
         std::list<Slot> _storage_list;
         std::unique_ptr<GenericClauseStore> _filter_store; // dummy store for the clause filter
         std::unique_ptr<ExactClauseFilter> _filter; // clause insertion filter
@@ -86,8 +92,9 @@ private:
         int _num_open_tasks {0};
 
     public:
-        Worker(const int log_slot_base, const Parameters& params) : _log_slot_base(log_slot_base), params(params),
-        _filter_store(new StaticClauseStore<true>(params, false, 256, true, 1000)),
+        Worker(const int log_slot_base, const Parameters& params, const int totalSlotCapacity) : _log_slot_base(log_slot_base), _params(params),
+        _total_slot_capacity(totalSlotCapacity),
+        _filter_store(new StaticClauseStore<true>(params, false, 256, true, _total_slot_capacity)),
         _filter(new ExactClauseFilter(*_filter_store, std::numeric_limits<int>::max(), params.strictClauseLengthLimit())) {
             _bg_worker.run([this]() {runBackgroundWorker();});
         }
@@ -192,7 +199,7 @@ private:
             assert(interval.second - interval.first == 1);
 
             // create new slot
-            _storage_list.emplace_back(interval.first, interval.second, params);
+            _storage_list.emplace_back(interval.first, interval.second, _params, _total_slot_capacity);
             StaticClauseStore<true>& cdb = _storage_list.back().cdb;
 
             // add clauses to the clause store
@@ -235,7 +242,27 @@ private:
         }
 
         void processRequestTask(BackgroundTask& task) {
+            assert(task.intervals.size() == task.clauses.size());
+            
+            // for each requested interval, build the clause buffer
+            // IMPORTANT: slots and intervals are always sorted!
+            auto slot = _storage_list.begin();
+            for (int i = 0; i < task.intervals.size(); i++) {
 
+                // get matching 
+                while (slot->epochBegin < task.intervals[i].first && slot != _storage_list.end()) {
+                    std::advance(slot,1);
+                }
+
+                // assure the slots match
+                if (slot->epochBegin != task.intervals[i].first || slot->epochEnd != task.intervals[i].second)
+                    LOG(V1_WARN, "[WARN] DCS slots don't match!\n");
+
+                // add clauses to task
+                // TODO: select a weighted limit on the buffer!
+                auto builder = slot->cdb.getBufferBuilder(_total_slot_capacity);
+                task.clauses[i] = std::move(builder.extractBuffer());
+            }
         }
 
         enum ClauseInsertionMode {INSERT, MERGE};
@@ -285,6 +312,7 @@ private:
 // actual fields
 private:
 const int _log_slot_base;
+const int _total_slot_capacity;
 
 BaseSatJob *_job;
 Worker _worker;
@@ -294,8 +322,10 @@ int _last_epoch {0};
 std::vector<IntPair> _missing_epoch_intervals;
 
 public:
-    DistributedClauseStorage(const Parameters& params, BaseSatJob* job, int max_same_breadth_slots) : 
-         _log_slot_base(max_same_breadth_slots+1), _job(job), _worker(_log_slot_base, params) {
+    DistributedClauseStorage(const Parameters& params, BaseSatJob* job, const int max_same_breadth_slots, const int bufferLimitCompensationFactor = 1) : 
+         _log_slot_base(max_same_breadth_slots+1), 
+         _total_slot_capacity(bufferLimitCompensationFactor * job->getBufferLimit(MyMpi::size(MPI_COMM_WORLD), false)),
+         _worker(_log_slot_base, params, _total_slot_capacity) {
             LOG(V4_VVER, "DCS Setup Distributed Clause Storage\n");
             _sharer.reset(new JobTreeProgressSharer(_job));
         }
@@ -334,6 +364,9 @@ public:
         }
 
         // insert new set of clauses received from clause sharing
+        /*
+        TODO: select only a subset of clauses
+        */
         LOG(V4_VVER, "DCS insert [%i,%i) buflen=%i\n", epoch, epoch+1, clauses.size());
         _worker.addTask(BackgroundTask::INSERT, {IntPair(epoch, epoch+1)}, {clauses});
 
@@ -380,7 +413,9 @@ public:
         LOG(V5_DEBG, "DCS received request for intervals %s\n", req.formatIntervals().c_str());
 
         // ask worker to prepare clauses
-        _worker.addTask(BackgroundTask::REQUEST, std::move(req.getIntervals()), VecVec<int>());
+        auto& intervals = req.getIntervals();
+        auto length = intervals.size();
+        _worker.addTask(BackgroundTask::REQUEST, std::move(intervals), VecVec<int>(length));
     }
 
     void handleIntervalResponseAggregation(int epoch, int senderId, JobTreeProgressSharer::Response&& response) {
@@ -409,8 +444,13 @@ public:
             clauses.push_back(slot.clauses);
         }
 
-        // probably don't import these clauses because they are already presend elsewhere
-        //_worker.addTask(BackgroundTask::INSERT, std::move(intervals), std::move(clauses));
+        // don't import the clauses into the database, they are already present somewhere else
+        
+        // import the received clauses
+        for (int i = 0; i < clauses.size(); i++) {
+            LOG(V4_VVER, "DCS digest historic clauses for interval [%i,%i) buflen=%i", intervals[i].first, intervals[i].second, clauses[i].size());
+            _job->digestHistoricClauses(intervals[i].first, intervals[i].second, std::move(clauses[i]));
+        }
 
         // update missing intervals
         for (auto interval : intervals) {
@@ -425,13 +465,6 @@ public:
 
             auto task = _worker.getFinishedTask();
 
-            if (task.type == BackgroundTask::INSERT) {
-                /*
-                TODO
-                */
-                return;
-            } 
-
             if (task.type == BackgroundTask::REQUEST) {
                 // prepared slots for sharing
                 JobTreeProgressSharer::Response response(task.intervals, task.clauses);
@@ -441,13 +474,6 @@ public:
                 // add response to job tree sharer
                 _sharer->addOwnResponse(response);
                 _sharer->advance();
-                return;
-            }
-
-            if (task.type == BackgroundTask::MERGE) {
-                /*
-                TODO
-                */
                 return;
             }
         }

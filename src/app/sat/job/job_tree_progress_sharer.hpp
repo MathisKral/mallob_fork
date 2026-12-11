@@ -1,12 +1,16 @@
 #pragma once
 
 #include "app/sat/job/base_sat_job.hpp"
+#include "app/sat/sharing/buffer/buffer_merger.hpp"
+#include "app/sat/sharing/buffer/buffer_reader.hpp"
 #include "comm/job_tree_snapshot.hpp"
 #include "comm/msgtags.h"
 #include "data/job_transfer.hpp"
 #include "util/logger.hpp"
+#include "util/params.hpp"
 #include <algorithm>
 #include <cassert>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -292,15 +296,16 @@ public:
 
     private:
         Slot mergeSlots(const Slot& first, const Slot& second) {
-            LOG(V5_DEBG, "DCS merge slots for interval [%i,%i), [%i, %i)\n", first.interval.first, first.interval.second, second.interval.first, second.interval.second);
+            LOG(V5_DEBG, "DCS merge slots for interval [%i,%i)\n", first.interval.first, first.interval.second);
+            
+            if (first.interval != second.interval) 
+                LOG(V1_WARN, "[WARN] DCS response slot merge on wrong slots!\n");
 
-            Slot res;
-            res.interval = first.interval;
+            /*
+            TODO: implement merge
+            */
 
-            res.clauses.insert(res.clauses.end(), first.clauses.begin(), first.clauses.end());
-            res.clauses.insert(res.clauses.end(), second.clauses.begin(), second.clauses.end());
-
-            return res;
+            return first;
         }
     };
 
@@ -357,7 +362,6 @@ public:
 
         _stage = REQUEST_AGGREGATION;
     }
-
 
     void addOwnRequest(Request request) {
         if (_stage != REQUEST_AGGREGATION) {
