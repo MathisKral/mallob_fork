@@ -221,11 +221,9 @@ private:
                 // update slot epochs
                 into->epochEnd = from->epochEnd;
             }
-
-            LOG(V4_VVER, "DCS slots before merge %i\n", _storage_list.size());
-            _storage_list.erase(std::next(into), std::next(from)); // half open range
-            LOG(V4_VVER, "DCS slots after merge %i\n", _storage_list.size());
             LOG(V4_VVER, "DCS accepted %i/%i clauses during %i iterations for merge at intex %i\n", numAccepted, numTotal, _log_slot_base-1, task.index);
+
+            _storage_list.erase(std::next(into), std::next(from)); // half open range
         }
 
         void processRequestTask(BackgroundTask& task) {
@@ -311,7 +309,7 @@ public:
 
         // calculate necessary merges between _last_epoch and epoch
         auto merge_idx = calculateSlotMerges(_last_epoch, epoch);
-        LOG(V5_DEBG, "DCS necessary merges in epoch %i→%i: %s\n", _last_epoch, epoch, formatMerges(merge_idx).c_str());
+        LOG(V4_VVER, "DCS necessary merges in epoch %i→%i: %s\n", _last_epoch, epoch, formatMerges(merge_idx).c_str());
 
         // calculate necessary merges between _last_epoch and epoch
         auto merge_interv = calculateSlotMerges2(_last_epoch, epoch);
@@ -333,7 +331,7 @@ public:
 
         // perform merge operations AFTER the new slot has been added
         for (int i = 0; i < merge_idx.size(); i++) {
-            LOG(V4_VVER, "DCS perform merge %s\n", formatMerge2(merge_interv[i]).c_str());
+            LOG(V5_DEBG, "DCS perform merge %s\n", formatMerge2(merge_interv[i]).c_str());
             _worker.addTask(BackgroundTask::MERGE, merge_idx[i][0]); // only first index needed
 
             // update missing intervals according to merge operations in this epoch
