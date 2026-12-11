@@ -229,8 +229,7 @@ private:
                 into->epochEnd = from->epochEnd;
             }
 
-            auto deletedClauses = into->cdb.getDeletedClausesHistogram().getTotal();
-            LOG(V4_VVER, "DCS accepted %i/%i clauses and deleted %lu clauses during %i iterations for merge at intex %i\n", numAccepted, numTotal, deletedClauses, _log_slot_base-1, task.index);
+            LOG(V4_VVER, "DCS accepted %i/%i clauses during %i iterations for merge at intex %i\n", numAccepted, numTotal, _log_slot_base-1, task.index);
 
             _storage_list.erase(std::next(into), std::next(from)); // half open range
         }
