@@ -450,7 +450,7 @@ public:
         
         // import the received clauses
         for (int i = 0; i < clauses.size(); i++) {
-            LOG(V4_VVER, "DCS digest historic clauses for interval [%i,%i) buflen=%i", intervals[i].first, intervals[i].second, clauses[i].size());
+            LOG(V4_VVER, "DCS digest historic clauses for interval [%i,%i) buflen=%i\n", intervals[i].first, intervals[i].second, clauses[i].size());
             _job->digestHistoricClauses(intervals[i].first, intervals[i].second, std::move(clauses[i]));
         }
 
@@ -473,7 +473,7 @@ public:
                 std::fill(budgets.begin(), budgets.end(), _total_slot_capacity); // TODO: add weighted budget!
                 JobTreeProgressSharer::Response response(task.intervals, task.clauses, budgets);
 
-                LOG(V5_DEBG, "DCS finished response creation for intervals %s\n", response.formatIntervals().c_str());
+                LOG(V5_DEBG, "DCS finished response creation for intervals %s buflen=%i\n", response.formatIntervals().c_str(), calcVecVecSize(task.clauses));
                 
                 // add response to job tree sharer
                 _sharer->addOwnResponse(response);
@@ -484,6 +484,16 @@ public:
     }
 
 private:
+
+    template<typename T>
+    int calcVecVecSize(const VecVec<T>& data) {
+        int res = 0;
+        for (auto row : data) {
+            res += row.size();
+        }
+
+        return res;
+    }
 
     // calculate the intervals for an epoch in the format
     // [1, next_slot, next_slot, ..., epoch+1]
