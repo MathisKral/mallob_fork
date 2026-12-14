@@ -328,7 +328,7 @@ public:
          _total_slot_capacity(bufferLimitCompensationFactor * job->getBufferLimit(MyMpi::size(MPI_COMM_WORLD), false)),
          _job(job),
          _worker(_log_slot_base, params, _total_slot_capacity) {
-            LOG(V4_VVER, "DCS Setup Distributed Clause Storage\n");
+            LOG(V4_VVER, "DCS Setup Distributed Clause Storage with slot capacity %i\n", _total_slot_capacity);
             _sharer.reset(new JobTreeProgressSharer(_job));
         }
 
@@ -476,7 +476,7 @@ public:
                 std::fill(budgets.begin(), budgets.end(), _total_slot_capacity); // TODO: add weighted budget!
                 JobTreeProgressSharer::Response response(task.intervals, task.clauses, budgets);
 
-                LOG(V5_DEBG, "DCS finished response creation for intervals %s buflen=%i\n", response.formatIntervals().c_str(), calcVecVecSize(task.clauses));
+                LOG(V4_VVER, "DCS finished response creation for intervals %s buflen=%i\n", response.formatIntervals().c_str(), calcVecVecSize(task.clauses));
                 
                 // add response to job tree sharer
                 _sharer->addOwnResponse(response);
@@ -491,8 +491,8 @@ private:
     template<typename T>
     int calcVecVecSize(const VecVec<T>& data) {
         int res = 0;
-        for (auto row : data) {
-            res += row.size();
+        for (auto it = data.begin(); it != data.end(); ++it) {
+            res += it->size();
         }
 
         return res;
