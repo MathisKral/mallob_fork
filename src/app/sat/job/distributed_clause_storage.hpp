@@ -8,7 +8,6 @@
 #include "app/sat/sharing/filter/generic_clause_filter.hpp"
 #include "app/sat/sharing/store/generic_clause_store.hpp"
 #include "app/sat/sharing/store/static_clause_store.hpp"
-#include "bitwuzla/cpp/bitwuzla.h"
 #include "comm/mympi.hpp"
 #include "data/job_transfer.hpp"
 #include "util/logger.hpp"
@@ -261,8 +260,9 @@ private:
 
                 // add clauses to task
                 // TODO: select a weighted limit on the buffer!
-                auto builder = slot->cdb.getBufferBuilder(_total_slot_capacity);
-                task.clauses[i] = std::move(builder.extractBuffer());
+                int totalCls = 0,  totalLits = 0;
+                auto buffer = slot->cdb.exportBuffer(_total_slot_capacity, totalCls, totalLits);
+                task.clauses[i] = std::move(buffer);
             }
         }
 
