@@ -328,7 +328,7 @@ public:
 
             std::vector<int> excess;
             first.clauses = merger.mergePreservingExcess(excess);
-            LOG(V4_VVER, "DCS merge slot for interval [%i,%i) with excess buflen=%i\n", excess.size());
+            LOG(V4_VVER, "DCS merge slot for interval [%i,%i) with excess buflen=%i\n", first.interval.first, first.interval.second, excess.size());
         }
     };
 
