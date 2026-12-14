@@ -448,8 +448,11 @@ public:
 
         // don't import the clauses into the database, they are already present somewhere else
         
-        // import the received clauses
+        // import the received clauses if interval is missing
         for (int i = 0; i < clauses.size(); i++) {
+            bool contains = std::find(_missing_epoch_intervals.begin(), _missing_epoch_intervals.end(), intervals[i]) != _missing_epoch_intervals.end();
+            if (!contains) continue;
+
             LOG(V4_VVER, "DCS digest historic clauses for interval [%i,%i) buflen=%i\n", intervals[i].first, intervals[i].second, clauses[i].size());
             _job->digestHistoricClauses(intervals[i].first, intervals[i].second, std::move(clauses[i]));
         }
