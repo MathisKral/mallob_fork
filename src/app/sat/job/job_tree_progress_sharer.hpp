@@ -164,7 +164,11 @@ public:
     private:
         struct Slot {
             IntPair interval;
-            std::vector<int> clauses; // TODO: make this a Clause store later!!!
+            int max_lit_budget {-1};
+            std::vector<int> clauses; 
+
+            Slot() = default;
+            Slot(int maxLitBudget) : max_lit_budget(maxLitBudget){}
         };
 
     private:
@@ -175,16 +179,21 @@ public:
         // default constructor
         Response() = default;
 
-        Response(const std::vector<IntPair>& intervals, const std::vector<std::vector<int>>& clauses) {
+        Response(const std::vector<IntPair>& intervals, const std::vector<std::vector<int>>& clauses, const std::vector<int>& budgets) {
             assert(intervals.size() == clauses.size());
+            assert(intervals.size() == budgets.size());
 
             for (int i = 0; i < intervals.size(); ++i) {
-                Slot slot;
+                Slot slot(budgets[i]);
+
                 slot.interval = intervals[i];
                 
-                // add this later when clauses are actually there
-                // slot.clauses = clauses[i]; 
-                slot.clauses = {};
+                // add clauses to the response
+                // CAUTION: make sure that there are not more clauses in the response than allowed by the budget!!!
+                if (clauses[i].size() > budgets[i]) {
+                    LOG(V1_WARN, "[WARN] DCS slot creation clause buffer is too large! (%i → %i)\n", clauses[i].size(), budgets[i]);
+                }
+                slot.clauses = std::move(clauses[i]);
                 slots.push_back(std::move(slot));
             }
         }
@@ -208,6 +217,10 @@ public:
                     payload[current_min+1]
                 );
 
+                // decode capacity
+                slot.max_lit_budget = payload[current_min+2];
+
+                // advance "pointer"
                 current_min = current_max+1;
                 current_max++;
                 while (payload[current_max] != PROGRESS_SHARER_SEPERATOR)
@@ -233,8 +246,13 @@ public:
         std::vector<int> encode() {
             std::vector<int> out;
             for (auto slot : slots) {
+
+                // slot interval
                 out.push_back(slot.interval.first);
                 out.push_back(slot.interval.second);
+
+                // slot capacity
+                out.push_back(slot.max_lit_budget);
                 out.push_back(PROGRESS_SHARER_SEPERATOR);
                 
                 for (auto clause : slot.clauses) {
@@ -254,12 +272,10 @@ public:
                 slots = std::move(other.slots);
                 return;
             }
-            if (other.slots.size() == 0) {
-                return;
-            }
 
+            // merge slots
             for (int i = 0; i < slots.size(); ++i) {
-                slots[i] = mergeSlots(slots[i], other.slots[i]);
+                mergeSlots(slots[i], other.slots[i]);
             }
         }
 
@@ -295,17 +311,24 @@ public:
         }
 
     private:
-        Slot mergeSlots(const Slot& first, const Slot& second) {
-            LOG(V5_DEBG, "DCS merge slots for interval [%i,%i)\n", first.interval.first, first.interval.second);
-            
+
+        // merge "second" slot into "first"
+        void mergeSlots(Slot& first, Slot& second) {
             if (first.interval != second.interval) 
                 LOG(V1_WARN, "[WARN] DCS response slot merge on wrong slots!\n");
 
-            /*
-            TODO: implement merge
-            */
+            assert(first.max_lit_budget == second.max_lit_budget);
 
-            return first;
+            // build result slot
+            BufferMerger merger(first.max_lit_budget, 1000, 1000, false);
+            BufferReader reader1(first.clauses.data(), first.clauses.size(), 1000, false);
+            BufferReader reader2(second.clauses.data(), second.clauses.size(), 1000, false);
+            merger.add(std::move(reader1));
+            merger.add(std::move(reader2));
+
+            std::vector<int> excess;
+            first.clauses = merger.mergePreservingExcess(excess);
+            LOG(V4_VVER, "DCS merge slot for interval [%i,%i) with excess buflen=%i\n", excess.size());
         }
     };
 

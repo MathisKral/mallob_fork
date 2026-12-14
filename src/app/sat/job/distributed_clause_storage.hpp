@@ -8,6 +8,7 @@
 #include "app/sat/sharing/filter/generic_clause_filter.hpp"
 #include "app/sat/sharing/store/generic_clause_store.hpp"
 #include "app/sat/sharing/store/static_clause_store.hpp"
+#include "bitwuzla/cpp/bitwuzla.h"
 #include "comm/mympi.hpp"
 #include "data/job_transfer.hpp"
 #include "util/logger.hpp"
@@ -348,11 +349,11 @@ public:
 
         // calculate necessary merges between _last_epoch and epoch
         auto merge_idx = calculateSlotMerges(_last_epoch, epoch);
-        LOG(V4_VVER, "DCS necessary merges in epoch %i→%i: %s\n", _last_epoch, epoch, formatMerges(merge_idx).c_str());
+        LOG(V5_DEBG, "DCS necessary merges in epoch %i→%i: %s\n", _last_epoch, epoch, formatMerges(merge_idx).c_str());
 
         // calculate necessary merges between _last_epoch and epoch
         auto merge_interv = calculateSlotMerges2(_last_epoch, epoch);
-        LOG(V5_DEBG, "DCS necessary merges in epoch %i→%i: %s\n", _last_epoch, epoch, formatMerges2(merge_interv).c_str());
+        LOG(V4_VVER, "DCS necessary merges in epoch %i→%i: %s\n", _last_epoch, epoch, formatMerges2(merge_interv).c_str());
 
         // fast-forward insert of empty slots for the missing intervals
         while (_last_epoch < epoch-1) {
@@ -468,7 +469,9 @@ public:
 
             if (task.type == BackgroundTask::REQUEST) {
                 // prepared slots for sharing
-                JobTreeProgressSharer::Response response(task.intervals, task.clauses);
+                std::vector<int> budgets(task.intervals.size());
+                std::fill(budgets.begin(), budgets.end(), _total_slot_capacity); // TODO: add weighted budget!
+                JobTreeProgressSharer::Response response(task.intervals, task.clauses, budgets);
 
                 LOG(V5_DEBG, "DCS finished response creation for intervals %s\n", response.formatIntervals().c_str());
                 
