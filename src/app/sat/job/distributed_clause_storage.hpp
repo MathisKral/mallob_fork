@@ -489,15 +489,9 @@ public:
 
 private:
 
+    // helper for calculating the buffer size of a double vector
     template<typename T>
-    int calcVecVecSize(const VecVec<T>& data) {
-        int res = 0;
-        for (auto it = data.begin(); it != data.end(); ++it) {
-            res += it->size();
-        }
-
-        return res;
-    }
+    int calcVecVecSize(const VecVec<T>& data);
 
     // calculate the intervals for an epoch in the format
     // [1, next_slot, next_slot, ..., epoch+1]
@@ -510,7 +504,9 @@ private:
         // partition the epochs
         while (remaining != 0) {
             // find largest n-power that fits
-            int new_length = static_cast<int>(std::pow(_log_slot_base, static_cast<int>(std::log(remaining) / std::log(_log_slot_base))));
+            int new_length = static_cast<int>(std::pow(
+                _log_slot_base,
+                static_cast<int>(std::log(remaining) / std::log(_log_slot_base))));
 
             // update
             current_epoch += new_length;
@@ -530,17 +526,18 @@ private:
 
         VecVec<int> result;
 
-        for (int i = oldEpoch+1; i <= newEpoch; i++) {
+        for (int i = oldEpoch + 1; i <= newEpoch; i++) {
             // add new unit slot
-            slots_old.push_back(i+1);
+            slots_old.push_back(i + 1);
 
             // check for merges
-            while(slots_old.size() > _log_slot_base) {
+            while (slots_old.size() > _log_slot_base) {
 
                 const int size = slots_old.size();
                 // check if the last base slots have same length
-                const int diff1 = slots_old[size-1] - slots_old[size-2];
-                const int diff2 = slots_old[size-1 - _log_slot_base+1] - slots_old[size-1 - _log_slot_base];
+                const int diff1 = slots_old[size - 1] - slots_old[size - 2];
+                const int diff2 = slots_old[size - 1 - _log_slot_base + 1] -
+                                slots_old[size - 1 - _log_slot_base];
 
                 if (diff1 == diff2) {
 
@@ -553,7 +550,7 @@ private:
                     for (int i = 0; i < _log_slot_base; i++) {
                         slots_old.pop_back();
                     }
-                    slots_old.push_back(i+1);
+                    slots_old.push_back(i + 1);
                 } else {
                     break;
                 }
@@ -572,24 +569,25 @@ private:
 
         VecVec<IntPair> result;
 
-        for (int i = oldEpoch+1; i <= newEpoch; i++) {
+        for (int i = oldEpoch + 1; i <= newEpoch; i++) {
             // add new unit slot
-            slots_old.push_back(i+1);
+            slots_old.push_back(i + 1);
 
             // check for merges
-            while(slots_old.size() > _log_slot_base) {
+            while (slots_old.size() > _log_slot_base) {
 
                 const int size = slots_old.size();
                 // check if the last base slots have same length
-                const int diff1 = slots_old[size-1] - slots_old[size-2];
-                const int diff2 = slots_old[size-1 - _log_slot_base+1] - slots_old[size-1 - _log_slot_base];
+                const int diff1 = slots_old[size - 1] - slots_old[size - 2];
+                const int diff2 = slots_old[size - 1 - _log_slot_base + 1] -
+                                slots_old[size - 1 - _log_slot_base];
 
                 if (diff1 == diff2) {
 
                     // add indices to result array
                     std::vector<IntPair> intervs;
-                    for (int i = size-1 - _log_slot_base; i < size-1; i++)
-                        intervs.push_back(IntPair(slots_old[i], slots_old[i+1]));
+                    for (int i = size - 1 - _log_slot_base; i < size - 1; i++)
+                        intervs.push_back(IntPair(slots_old[i], slots_old[i + 1]));
 
                     result.push_back(std::move(intervs));
 
@@ -597,7 +595,7 @@ private:
                     for (int i = 0; i < _log_slot_base; i++) {
                         slots_old.pop_back();
                     }
-                    slots_old.push_back(i+1);
+                    slots_old.push_back(i + 1);
                 } else {
                     break;
                 }
@@ -605,69 +603,6 @@ private:
         }
 
         return result;
-    }
-
-    std::string formatIntervals(std::vector<int> intervals) {
-        std::string out("[");
-
-        for (int i = 0; i < intervals.size()-1; i++) {
-            out += "[" + std::to_string(intervals[i]) + "," + std::to_string(intervals[i+1]) + ")";
-        }
-        out += "]";
-
-        return out;
-    }
-
-    std::string formatMerges(VecVec<int> merges) {
-        std::string out("[");
-
-        for (auto merge : merges) {
-            out += "{";
-            for (auto idx : merge) {
-                out += std::to_string(idx) + ",";
-            }
-            out.pop_back();
-            out += "}";
-        }
-        out += "]";
-
-        return out;
-    }
-
-    std::string formatMerges2(VecVec<IntPair> merges) {
-        std::string out("[");
-
-        for (auto merge : merges) {
-            out += "{";
-            for (auto idx : merge) {
-                out += "(" + std::to_string(idx.first) + "," + std::to_string(idx.second) + "),";
-            }
-            out.pop_back();
-            out += "}";
-        }
-        out += "]";
-
-        return out;
-    }
-
-    std::string formatMerge(std::vector<int> merge) {
-        std::string out("{");
-        for (int i = 0; i < merge.size() - 1; i++) {
-            out += std::to_string(merge[i]) + ",";
-        }
-        out += std::to_string(merge[merge.size()-1]) + "}";
-
-        return out;
-    }
-
-    std::string formatMerge2(std::vector<IntPair> merge) {
-        std::string out("{");
-        for (int i = 0; i < merge.size() - 1; i++) {
-            out += "[" + std::to_string(merge[i].first) + "," + std::to_string(merge[i].second) + "),";
-        }
-        out += "[" + std::to_string(merge[merge.size()-1].first) + "," + std::to_string(merge[merge.size()-1].second) + ")}";
-
-        return out;
     }
 
 
@@ -719,13 +654,6 @@ private:
         }
     }
 
-    void printMissingIntervals() {
-        std::string missingIntervals;
-        for (auto& [begin, end] : _missing_epoch_intervals) 
-            missingIntervals += "[" + std::to_string(begin) + "," + std::to_string(end) + ") ";
-        if (!missingIntervals.empty())
-            LOG(V4_VVER, "DCS missing %s\n", missingIntervals.c_str());
-    }
 
     void requestMissingInterval() {
         printMissingIntervals();
@@ -752,4 +680,16 @@ private:
             _sharer->advance();
         }
     }
+
+    void printMissingIntervals();
+
+    std::string formatIntervals(std::vector<int> intervals);
+
+    std::string formatMerges(VecVec<int> merges);
+
+    std::string formatMerges2(VecVec<IntPair> merges);
+
+    std::string formatMerge(std::vector<int> merge);
+
+    std::string formatMerge2(std::vector<IntPair> merge);
 };
