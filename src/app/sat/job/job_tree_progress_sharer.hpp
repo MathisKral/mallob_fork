@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#define PROGRESS_SHARER_SEPERATOR -1
+#define PROGRESS_SHARER_SEPERATOR -9999
 
 
 // class for aggregating and broadcasting progress requests and responses
@@ -172,7 +172,7 @@ public:
         };
 
     private:
-        int _max_eff_clause_length {-1};
+        int _max_eff_clause_length {0};
         std::vector<Slot> slots;
 
     public:
