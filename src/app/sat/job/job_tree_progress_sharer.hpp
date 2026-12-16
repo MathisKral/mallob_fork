@@ -204,6 +204,10 @@ public:
         Response(std::vector<int>& payload) {
             _max_eff_clause_length = payload[0];
 
+            // return if there are no slots
+            if(payload.size() == 1)
+                return;
+
             int current_min = 1;
             int current_max = 1;
             while (true) {
