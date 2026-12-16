@@ -314,6 +314,7 @@ private:
 private:
 const int _log_slot_base;
 const int _total_slot_capacity;
+const int _max_eff_clause_length;
 
 BaseSatJob *_job;
 Worker _worker;
@@ -326,6 +327,7 @@ public:
     DistributedClauseStorage(const Parameters& params, BaseSatJob* job, const int max_same_breadth_slots, const int bufferLimitCompensationFactor = 1) : 
          _log_slot_base(max_same_breadth_slots+1), 
          _total_slot_capacity(bufferLimitCompensationFactor * job->getBufferLimit(MyMpi::size(MPI_COMM_WORLD), false)),
+         _max_eff_clause_length(params.strictClauseLengthLimit()),
          _job(job),
          _worker(_log_slot_base, params, _total_slot_capacity) {
             LOG(V4_VVER, "DCS Setup Distributed Clause Storage with slot capacity %i\n", _total_slot_capacity);
@@ -472,9 +474,8 @@ public:
 
             if (task.type == BackgroundTask::REQUEST) {
                 // prepared slots for sharing
-                std::vector<int> budgets(task.intervals.size());
-                std::fill(budgets.begin(), budgets.end(), _total_slot_capacity); // TODO: add weighted budget!
-                JobTreeProgressSharer::Response response(task.intervals, task.clauses, budgets);
+                std::vector<int> budgets(task.intervals.size(), _total_slot_capacity);
+                JobTreeProgressSharer::Response response(task.intervals, std::move(task.clauses), budgets, _max_eff_clause_length);
 
                 LOG(V4_VVER, "DCS finished response creation for intervals %s buflen=%i\n", response.formatIntervals().c_str(), calcVecVecSize(task.clauses));
                 

@@ -172,6 +172,7 @@ public:
         };
 
     private:
+        int _max_eff_clause_length {-1};
         std::vector<Slot> slots;
 
     public:
@@ -179,7 +180,8 @@ public:
         // default constructor
         Response() = default;
 
-        Response(const std::vector<IntPair>& intervals, const std::vector<std::vector<int>>& clauses, const std::vector<int>& budgets) {
+        Response(const std::vector<IntPair>& intervals, std::vector<std::vector<int>>&& clauses, const std::vector<int>& budgets, int maxEffectiveClauseLength) :
+            _max_eff_clause_length(maxEffectiveClauseLength) {
             assert(intervals.size() == clauses.size());
             assert(intervals.size() == budgets.size());
 
@@ -189,11 +191,12 @@ public:
                 slot.interval = intervals[i];
                 
                 // add clauses to the response
-                // CAUTION: make sure that there are not more clauses in the response than allowed by the budget!!!
-                if (clauses[i].size() > budgets[i]) {
-                    LOG(V1_WARN, "[WARN] DCS slot creation clause buffer is too large! (%i → %i)\n", clauses[i].size(), budgets[i]);
-                }
-                slot.clauses = std::move(clauses[i]);
+                // make sure that the literal limit is kept
+                BufferReader reader(clauses[i].data(), clauses[i].size(), _max_eff_clause_length, false);
+                BufferMerger merger(budgets[i], _max_eff_clause_length, 0, false);
+                merger.add(std::move(reader));
+                
+                slot.clauses = merger.mergeDiscardingExcess();
                 slots.push_back(std::move(slot));
             }
         }
@@ -269,6 +272,7 @@ public:
             // if response is empty, just add everything from the other response
             // the other response must not be empty!
             if (slots.size() == 0) {
+                _max_eff_clause_length = other._max_eff_clause_length;
                 slots = std::move(other.slots);
                 return;
             }
@@ -320,9 +324,9 @@ public:
             assert(first.max_lit_budget == second.max_lit_budget);
 
             // build result slot
-            BufferMerger merger(first.max_lit_budget, 1000, 1000, false);
-            BufferReader reader1(first.clauses.data(), first.clauses.size(), 1000, false);
-            BufferReader reader2(second.clauses.data(), second.clauses.size(), 1000, false);
+            BufferMerger merger(first.max_lit_budget, _max_eff_clause_length, 0, false);
+            BufferReader reader1(first.clauses.data(), first.clauses.size(), _max_eff_clause_length, false);
+            BufferReader reader2(second.clauses.data(), second.clauses.size(), _max_eff_clause_length, false);
             merger.add(std::move(reader1));
             merger.add(std::move(reader2));
 
