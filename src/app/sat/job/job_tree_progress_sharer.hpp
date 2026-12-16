@@ -202,12 +202,10 @@ public:
         }
 
         Response(std::vector<int>& payload) {
-            if (payload.size() == 0) {
-                return;
-            }
+            _max_eff_clause_length = payload[0];
 
-            int current_min = 0;
-            int current_max = 0;
+            int current_min = 1;
+            int current_max = 1;
             while (true) {
                 Slot slot;
 
@@ -247,7 +245,11 @@ public:
         }
 
         std::vector<int> encode() {
-            std::vector<int> out;
+
+            // first encode max clause length
+            std::vector<int> out(1, _max_eff_clause_length);
+
+            // encode every slot
             for (auto slot : slots) {
 
                 // slot interval
