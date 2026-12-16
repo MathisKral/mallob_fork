@@ -338,7 +338,7 @@ public:
 
             std::vector<int> excess;
             first.clauses = merger.mergePreservingExcess(excess);
-            LOG(V4_VVER, "DCS merge slot for interval [%i,%i) with excess buflen=%i\n", first.interval.first, first.interval.second, excess.size());
+            LOG(V5_DEBG, "DCS merge slot for interval [%i,%i) with excess buflen=%i\n", first.interval.first, first.interval.second, excess.size());
         }
     };
 
@@ -376,7 +376,7 @@ public:
         // get job tree snapshot
         _treeSnapshot = _job->getJobTree().getSnapshot();
 
-	    LOG(V4_VVER, "DCS progress sharer %i, %i \n", _treeSnapshot.leftChildIndex, _treeSnapshot.rightChildIndex);
+	    LOG(V5_DEBG, "DCS progress sharer %i, %i \n", _treeSnapshot.leftChildIndex, _treeSnapshot.rightChildIndex);
 
         // reset default message
         _epoch = epoch;
@@ -400,7 +400,7 @@ public:
         if (_stage != REQUEST_AGGREGATION) {
             LOG(V1_WARN, "[WARN] DCS request aggregation tried to add request but was in wrong stage!\n");
         } else {
-            LOG(V4_VVER, "DCS adding own workers request\n");
+            LOG(V5_DEBG, "DCS adding own workers request\n");
         }
 
         _current_request.merge(request);
@@ -561,7 +561,7 @@ public:
             // if root node, start broadcast
             if (_treeSnapshot.index == 0) {
                 LOG(V4_VVER, "DCS response aggregation finished on root node, starting broadcast\n");
-                LOG(V4_VVER, "DCS response intervals: [ %s ]\n", _current_response.formatIntervals().c_str());
+                LOG(V4_VVER, "DCS response intervals: [%s]\n", _current_response.formatIntervals().c_str());
 
                 msg.tag = MSG_FORWARD_HISTORIC_CLAUSES_BROADCAST;
                 _treeSnapshot.sendToSelf(msg, MSG_SEND_APPLICATION_MESSAGE);
