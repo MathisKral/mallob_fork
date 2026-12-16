@@ -655,6 +655,14 @@ private:
     }
 
 
+    void printMissingIntervals() {
+        std::string missingIntervals;
+        for (auto& [begin, end] : _missing_epoch_intervals) 
+            missingIntervals += "[" + std::to_string(begin) + "," + std::to_string(end) + ") ";
+        if (!missingIntervals.empty())
+            LOG(V4_VVER, "DCS missing %s\n", missingIntervals.c_str());
+    }
+
     void requestMissingInterval() {
         printMissingIntervals();
 
@@ -680,8 +688,6 @@ private:
             _sharer->advance();
         }
     }
-
-    void printMissingIntervals();
 
     std::string formatIntervals(std::vector<int> intervals);
 

@@ -11,14 +11,6 @@ int DistributedClauseStorage::calcVecVecSize(const VecVec<T> &data) {
     return res;
 }
 
-void DistributedClauseStorage::printMissingIntervals() {
-    std::string missingIntervals;
-    for (auto& [begin, end] : _missing_epoch_intervals) 
-        missingIntervals += "[" + std::to_string(begin) + "," + std::to_string(end) + ") ";
-    if (!missingIntervals.empty())
-        LOG(V4_VVER, "DCS missing %s\n", missingIntervals.c_str());
-}
-
 
 std::string DistributedClauseStorage::formatIntervals(std::vector<int> intervals) {
 
