@@ -64,6 +64,10 @@ OPTION_GROUP(grpAppSatSharing, "app/sat/sharing", "Clause sharing configuration"
     "Set clear interval of clauses in solver filters (-1: never clear, 0: always clear")
  OPT_BOOL(collectClauseHistory,           "ch", "collect-clause-history",                false,
     "Employ clause history collection mechanism")
+ OPT_INT(clauseHistoryMaxSameSizeSlots, "chsss", "clause-history-max-same-size-slots", 1, 1, MAX_INT,
+   "The maximum number of clause-history slots that have the same size before they are merged")
+ OPT_INT(clauseHistoryDBSizeMultiplier, "chdbm", "clause-history-database-size-multiplier", 1, 1, MAX_INT,
+   "Determine the capacity of one clause history slot by multiplying the sharing volume of the job with this factor")
  OPT_BOOL(compensateUnusedSharingVolume,    "cusv", "compensate-unused-sharing-volume",  true,
     "Compensate for unused or filtered parts of clause buffer in the next sharings")
  OPT_INT(freeClauseLengthLimit, "fcll", "free-clause-length-limit", 1, 0, LARGE_INT, "Max. length of clauses which are considered \"free\" for sharing")

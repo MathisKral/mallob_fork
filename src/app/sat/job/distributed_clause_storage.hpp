@@ -324,9 +324,9 @@ int _last_epoch {0};
 std::vector<IntPair> _missing_epoch_intervals;
 
 public:
-    DistributedClauseStorage(const Parameters& params, BaseSatJob* job, const int max_same_breadth_slots, const int bufferLimitCompensationFactor = 1) : 
-         _log_slot_base(max_same_breadth_slots+1), 
-         _total_slot_capacity(bufferLimitCompensationFactor * job->getBufferLimit(MyMpi::size(MPI_COMM_WORLD), false)),
+    DistributedClauseStorage(const Parameters& params, BaseSatJob* job) : 
+         _log_slot_base(params.clauseHistoryMaxSameSizeSlots()), 
+         _total_slot_capacity(params.clauseHistoryDBSizeMultiplier() * job->getBufferLimit(MyMpi::size(MPI_COMM_WORLD), false)),
          _max_eff_clause_length(params.strictClauseLengthLimit()),
          _job(job),
          _worker(_log_slot_base, params, _total_slot_capacity) {
