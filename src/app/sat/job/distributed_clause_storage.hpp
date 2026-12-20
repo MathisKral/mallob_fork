@@ -4,6 +4,7 @@
 #include "app/sat/data/produced_clause_candidate.hpp"
 #include "app/sat/job/base_sat_job.hpp"
 #include "app/sat/job/job_tree_progress_sharer.hpp"
+#include "app/sat/sharing/buffer/buffer_reader.hpp"
 #include "app/sat/sharing/filter/exact_clause_filter.hpp"
 #include "app/sat/sharing/filter/generic_clause_filter.hpp"
 #include "app/sat/sharing/store/generic_clause_store.hpp"
@@ -15,6 +16,7 @@
 #include "util/params.hpp"
 #include "util/sys/background_worker.hpp"
 #include "util/sys/threading.hpp"
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <list>
@@ -42,7 +44,13 @@ private:
         // for MERGE
         const int index {-1};
 
+        // for selecting a clause
+        std::function<bool(Mallob::Clause)> select;
+
         bool finished {false};
+
+        BackgroundTask(Type type, std::vector<IntPair>&& intervals, VecVec<int>&& clauses, std::function<bool(Mallob::Clause)> select) : 
+            type(type), intervals(intervals), clauses(clauses), select(select) {}
 
         BackgroundTask(Type type, std::vector<IntPair>&& intervals, VecVec<int>&& clauses) : 
             type(type), intervals(intervals), clauses(clauses) {}
@@ -97,6 +105,16 @@ private:
         _filter_store(new StaticClauseStore<true>(params, false, 256, true, _total_slot_capacity)),
         _filter(new ExactClauseFilter(*_filter_store, std::numeric_limits<int>::max(), params.strictClauseLengthLimit())) {
             _bg_worker.run([this]() {runBackgroundWorker();});
+        }
+
+        void addTask(BackgroundTask::Type type, std::vector<IntPair>&& intervals, VecVec<int>&& clauses, std::function<bool(Mallob::Clause)> select) {
+            // make sure the background worker is not runnings
+            {
+                auto lock = _mtx_bg_task.getLock();
+                _bg_tasks.emplace_back(type, std::move(intervals), std::move(clauses), select);
+            }
+            _cond_var_bg_task.notify();
+            _num_open_tasks++;
         }
 
         void addTask(BackgroundTask::Type type, std::vector<IntPair>&& intervals, VecVec<int>&& clauses) {
@@ -203,7 +221,7 @@ private:
             StaticClauseStore<true>& cdb = _storage_list.back().cdb;
 
             // add clauses to the clause store
-            auto [accepted, total] = addClausesToDatabase(cdb, task.clauses[0], interval.first, ClauseInsertionMode::INSERT);
+            auto [accepted, total] = addClausesToDatabase(cdb, task.clauses[0], interval.first, ClauseInsertionMode::INSERT, task.select);
             LOG(V4_VVER, "DCS added %i/%i clauses into slot [%i,%i)\n", accepted, total, interval.first, interval.second);
 
             // slots are not merged here but with separate task
@@ -267,7 +285,7 @@ private:
         }
 
         enum ClauseInsertionMode {INSERT, MERGE};
-        IntPair addClausesToDatabase(StaticClauseStore<true>& cdb, std::vector<int>& clauses, int epoch, ClauseInsertionMode mode) {
+        IntPair addClausesToDatabase(StaticClauseStore<true>& cdb, std::vector<int>& clauses, int epoch, ClauseInsertionMode mode, std::function<bool(Mallob::Clause)> select = [](Mallob::Clause) {return true;}) {
 
             // from HCS
             // Track each clause that is being deleted from the database to make room for a new one;
@@ -284,6 +302,13 @@ private:
             int numAccepted = 0, numTotal = 0;
 
             while (cls.begin != nullptr) {
+
+                // only add the clause if it is selected
+                if (!select(cls)) {
+                    cls = reader.getNextIncomingClause();
+                    continue;
+                }
+
                 ProducedClauseCandidate pcc(cls.begin, cls.size, cls.lbd, 0, epoch);
 
                 if (mode == INSERT) {
@@ -368,11 +393,18 @@ public:
         }
 
         // insert new set of clauses received from clause sharing
-        /*
-        TODO: select only a subset of clauses
-        */
-        LOG(V4_VVER, "DCS insert [%i,%i) buflen=%i\n", epoch, epoch+1, clauses.size());
-        _worker.addTask(BackgroundTask::INSERT, {IntPair(epoch, epoch+1)}, {clauses});
+        auto jobTree = _job->getJobTree();
+        auto rank = jobTree.getRank();
+        auto size = jobTree.getCommSize();
+
+        // select clause if its has is the current rank modulo the tree size
+        auto select = [rank, size](Mallob::Clause cls) {
+            auto hash = static_cast<int>(Mallob::commutativeHash(cls.begin, cls.size));
+
+            return (hash % size == rank);
+        };
+        LOG(V4_VVER, "DCS insert [%i,%i) buflen=%i on worker %i/%i\n", epoch, epoch+1, clauses.size(), rank, size);
+        _worker.addTask(BackgroundTask::INSERT, {IntPair(epoch, epoch+1)}, {clauses}, select);
 
         // perform merge operations AFTER the new slot has been added
         for (int i = 0; i < merge_idx.size(); i++) {
